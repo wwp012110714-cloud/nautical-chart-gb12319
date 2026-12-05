@@ -1,0 +1,310 @@
+# -*- coding: utf-8 -*-
+"""
+工作流阶段⑦: ArcGIS 联动桥 (智能制图 -> ArcGIS 生产)
+====================================================
+输出 output/arcgis/ 数据包, 供 ArcGIS 一键成图:
+  shp/*.shp        Shapefile —— ArcMap(ArcGIS Desktop) 的主输入格式
+  海图数据.gpkg    GeoPackage 多图层 —— ArcGIS Pro / QGIS / 其他 GIS 用
+  海图数据.gdb     File Geodatabase(如 GDAL 支持写入则生成)
+  symbols/*.png    GB 12319 符号图元(与网页海图同一套, 作图片标记符号)
+  罗经花.png       图廓整饰元素
+  lyr/             ArcMap .lyr 符号模板目录(一次性手工保存, 之后自动套用)
+  制图建议.json     ★ 智能制图决策书: 图层顺序/符号映射/标注规则/质检摘要
+                   —— 这是"AI 智能制图层"交给 ArcGIS 的作业指导
+
+分工哲学:
+  AI 智能制图 = 数据获取/要素建模/质检/制图决策(本脚本与上游阶段)
+  ArcGIS 生产 = 符号应用/图廓整饰/专业出图/发布
+               (arcgis/make_chart_arcmap.py —— ArcMap 版, arcpy.mapping)
+               (arcgis/make_chart_pro.py   —— ArcGIS Pro 版, arcpy.mp, 备用)
+"""
+import json
+import os
+import sys
+
+import geopandas as gpd
+import pandas as pd
+from shapely.geometry import LineString, Point, Polygon
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config
+
+try:
+    from make_webmap import render_icons
+except Exception:  # pragma: no cover
+    render_icons = None
+
+OUT_DIR = os.path.join(config.OUTPUT_DIR, "arcgis")
+SYM_DIR = os.path.join(OUT_DIR, "symbols")
+SHP_DIR = os.path.join(OUT_DIR, "shp")
+
+CRS = "EPSG:4326"
+
+# 要素属性扁平化字段(<=10 字符, shapefile 兼容)
+FLAT_KEYS = [("name", "name"), ("light_character", "light_char"),
+             ("light_period", "light_per"), ("light_colour", "light_col"),
+             ("depth", "depth_m"), ("drying_height", "dry_h"),
+             ("drying", "dry_h"), ("height", "height_m"), ("range", "range_m"),
+             ("dredged_depth", "dredged_m"), ("note", "note"),
+             ("code", "bot_code")]
+
+
+def flat_attrs(a):
+    out = {}
+    for src, dst in FLAT_KEYS:
+        if a.get(src) is not None and dst not in out:
+            out[dst] = a[src]
+    return out
+
+
+def collect_layers(model):
+    """统一要素模型 -> ArcGIS 图层字典(含属性表)。
+    几何类型严格分层(shapefile 不允许混合): 点/线/面各归各层。"""
+    keys = ("hazards", "aids", "notes", "lines", "areas")
+    rows = {k: [] for k in keys}
+    geoms = {k: [] for k in keys}
+    for f in model["aids"] + model["demo"]:
+        t = f["type"]
+        g = f["geom"]
+        if t in ("rock_exposed", "rock_drying", "rock_awash", "rock_covered",
+                 "wreck_dangerous", "wreck_known_depth", "wreck_superstructure"):
+            key = "hazards"
+        elif t in ("lighthouse", "beacon", "buoy_lateral", "beacon_special",
+                   "virtual_aton"):
+            key = "aids"
+        elif t in ("bottom_sample", "height_point"):
+            key = "notes"
+        elif t in ("pipeline", "dredged_channel", "separation_zone",
+                   "anchorage"):
+            key = "lines"
+        else:
+            key = "areas"
+        row = {"gb_type": t, "gb_class": f.get("source", ""), "layer": key}
+        row.update(flat_attrs(f.get("attrs", {})))
+        if g["kind"] == "point":
+            geom = Point(g["coords"])
+        elif g["kind"] == "line":
+            geom = LineString(g["coords"])
+        else:
+            ring = g["coords"] + [g["coords"][0]]
+            geom = Polygon(ring)
+        rows[key].append(row)
+        geoms[key].append(geom)
+
+    out = {}
+    for key in rows:
+        if rows[key]:
+            out[key] = gpd.GeoDataFrame(rows[key], geometry=geoms[key],
+                                        crs=CRS)
+
+    # 水深点
+    snd = model["soundings"]
+    out["soundings"] = gpd.GeoDataFrame(
+        [{"depth_m": s["depth"], "reliable": s["reliable"],
+          "special": bool(s.get("special")), "gb_type": "sounding"}
+         for s in snd],
+        geometry=[Point(s["lon"], s["lat"]) for s in snd], crs=CRS)
+
+    # 等深线
+    crows, cgeoms = [], []
+    for c in model["contours"]:
+        for path in c["paths"]:
+            if len(path) < 2:
+                continue
+            crows.append({"level_m": c["level"],
+                          "is_safety": c["level"] == config.CHART["safety_depth_m"],
+                          "gb_type": "contour"})
+            cgeoms.append(LineString(path))
+    out["contours"] = gpd.GeoDataFrame(crows, geometry=cgeoms, crs=CRS)
+
+    # 岸线(线化)
+    corows, cogeoms = [], []
+    for r in model["rings"]:
+        ring = r["ring"] + [r["ring"][0]]
+        corows.append({"kind": r["kind"], "gb_type": "coast_ring"})
+        cogeoms.append(LineString(ring))
+    out["coastline"] = gpd.GeoDataFrame(corows, geometry=cogeoms, crs=CRS)
+    return out
+
+
+def write_symbols():
+    """GB 12319 符号图元 + 罗经花 -> symbols/*.png。"""
+    os.makedirs(SYM_DIR, exist_ok=True)
+    if render_icons is None:
+        raise RuntimeError("无法加载符号渲染模块")
+    icons = render_icons()
+    import base64
+    for name, (px, b64) in icons.items():
+        with open(os.path.join(SYM_DIR, f"{name}.png"), "wb") as f:
+            f.write(base64.b64decode(b64))
+
+    # 罗经花(图廓整饰用)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    fig, ax = plt.subplots(figsize=(2.4, 2.4), dpi=200)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    th = np.linspace(0, 2 * np.pi, 129)
+    for r, lw in ((1.0, 1.4), (0.82, 0.7), (0.6, 0.9)):
+        ax.plot(r * np.cos(th), r * np.sin(th), color="#1A1A1A", lw=lw)
+    for deg in range(0, 360, 5):
+        a = np.radians(90 - deg)
+        ln = 0.16 if deg % 30 == 0 else 0.08
+        ax.plot([(1 - ln) * np.cos(a), np.cos(a)],
+                [(1 - ln) * np.sin(a), np.sin(a)], color="#1A1A1A", lw=0.6)
+    ax.fill([0, 0.07, 0, -0.07], [0.72, 0, -0.1, 0], color="#1A1A1A")
+    ax.fill([0, 0.07, 0, -0.07], [-0.72, 0, 0.1, 0], color="#8a8a8a")
+    mag = np.radians(90 - 4.5)
+    ax.annotate("", xy=(0.6 * np.cos(mag), 0.6 * np.sin(mag)), xytext=(0, 0),
+                arrowprops=dict(arrowstyle="-|>", color="#C2352C", lw=1.6))
+    ax.set_xlim(-1.15, 1.15)
+    ax.set_ylim(-1.15, 1.15)
+    fig.savefig(os.path.join(SYM_DIR, "罗经花.png"), transparent=True,
+                bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+    return sorted(os.listdir(SYM_DIR))
+
+
+def build_advice(model, layers, sym_files):
+    """智能制图决策书 —— 本工作流最核心的"智能"输出。"""
+    qa_path = os.path.join(config.OUTPUT_DIR, "qa_report.json")
+    qa = json.load(open(qa_path, encoding="utf-8")) if os.path.exists(qa_path) else {}
+
+    advice = {
+        "chart": {
+            "title": config.CHART["title"],
+            "chart_no": config.CHART["chart_no"],
+            "scale": f"1:{config.CHART['scale_denom']:,}",
+            "projection": config.CHART["projection"],
+            "sounding_datum": config.CHART["sounding_datum"],
+            "height_datum": config.CHART["height_datum"],
+            "safety_depth_m": config.CHART["safety_depth_m"],
+            "extent_wgs84": [config.BBOX["lon_min"], config.BBOX["lat_min"],
+                             config.BBOX["lon_max"], config.BBOX["lat_max"]],
+        },
+        "scale_advice": (
+            f"1:{config.CHART['scale_denom']:,} 港湾图制图决策: "
+            "障碍物与助航标志全部保留(航行安全优先, 不做取舍); "
+            "水深点图上间距约 9.6mm, 达到详查密度, 不再抽稀; "
+            "岸线不化简(0.5mm 限定指标以下的弯曲保留); "
+            "等深线取 5/10/20/30/50m, 5m 为安全等深线加粗"),
+        "layers": [
+            {"name": "深度分层设色", "source": "web海图 tints(如需)",
+             "draw_order": 1, "symbol": {"type": "raster_or_skip"}},
+            {"name": "岸线", "gpkg_layer": "coastline", "draw_order": 2,
+             "symbol": {"type": "single_line", "color": [26, 26, 26],
+                        "width_pt": 1.1},
+             "label": None},
+            {"name": "等深线", "gpkg_layer": "contours", "draw_order": 3,
+             "symbol": {"type": "unique_values", "field": "is_safety",
+                        "classes": {"true": {"color": [0, 80, 160], "width_pt": 1.35},
+                                    "false": {"color": [156, 107, 63], "width_pt": 0.7}}},
+             "label": {"field": "level_m", "color": [0, 80, 160], "size_pt": 7}},
+            {"name": "水深注记", "gpkg_layer": "soundings", "draw_order": 4,
+             "symbol": {"type": "point_no_symbol"},
+             "label": {"field": "depth_m", "font_style": "italic",
+                       "color": [20, 48, 74], "size_pt": 7.5,
+                       "note": "GB12319: 实测水深斜体, 不可靠直体, 特殊水深加点"}},
+            {"name": "碍航物", "gpkg_layer": "hazards", "draw_order": 5,
+             "symbol": {"type": "unique_values", "field": "gb_type",
+                        "picture_marker": {
+                            "rock_exposed": "ic_rock_exposed.png",
+                            "rock_drying": "ic_rock_drying.png",
+                            "rock_awash": "ic_rock_awash.png",
+                            "rock_covered": "ic_rock_covered.png",
+                            "wreck_dangerous": "ic_wreck_danger.png",
+                            "wreck_known_depth": "ic_wreck_depth.png",
+                            "wreck_superstructure": "ic_wreck_super.png"}},
+             "label": {"field": "name", "color": [176, 0, 0], "size_pt": 7}},
+            {"name": "助航标志", "gpkg_layer": "aids", "draw_order": 6,
+             "symbol": {"type": "unique_values", "field": "gb_type",
+                        "picture_marker": {
+                            "lighthouse": "ic_lighthouse.png",
+                            "beacon": "ic_beacon.png",
+                            "buoy_lateral": "ic_buoy_port.png",
+                            "beacon_special": "ic_buoy_special.png",
+                            "virtual_aton": "ic_virtual.png"}},
+             "label": {"field": "name", "color": [138, 0, 112], "size_pt": 7,
+                       "note": "灯质注记紫红, 格式 节奏[色]周期s 灯高m 射程M"}},
+            {"name": "线状设施", "gpkg_layer": "lines", "draw_order": 7,
+             "symbol": {"type": "single_line", "color": [51, 51, 51],
+                        "width_pt": 1.4}},
+            {"name": "面状界线", "gpkg_layer": "areas", "draw_order": 8,
+             "symbol": {"type": "single_fill", "outline": [176, 0, 128],
+                        "outline_width_pt": 1.1, "dash": True}},
+            {"name": "点状注记(底质/高程)", "gpkg_layer": "notes", "draw_order": 9,
+             "symbol": {"type": "point_no_symbol"},
+             "label": {"field": "bot_code", "color": [26, 26, 26], "size_pt": 6.5,
+                       "note": "底质 soM/cS/S/M; 高程点带小三角(用 height_m 标注)"}},
+        ],
+        "label_rules": {
+            "sounding": "斜体(实测)/直体(不可靠); 20m内一位小数; 特殊水深前加点",
+            "drying_height": "数字下加横线(用标注下划线样式)",
+            "light_note": "紫红 #B00080: 节奏[颜色][组数]周期s 灯高m 射程M",
+            "bottom_sample": "白底半透明垫底, 如 soM/cS/S/M",
+            "conflict": "标注冲突优先级: 危险物 > 助航标志 > 水深 > 一般注记",
+        },
+        "layout": {
+            "page": "A3 横(420x297mm)",
+            "title_block": ["图名", "图号", "比例尺", "投影", "深度/高程基准面",
+                            "磁差与年差", "潮信", "资料来源", "演示声明(红字)"],
+            "elements": ["内图廓+1'分度带", "经纬网2'", "罗经花(罗经花.png)",
+                         "比例尺条", "图例(用 symbols/ 图元)", "图幅注记",
+                         "出版说明"],
+        },
+        "qa_summary": qa.get("summary", {}),
+        "qa_warns": [c for c in qa.get("checks", []) if c["level"] != "PASS"],
+        "compliance": [
+            "演示产品, 不得用于航海; 正式出版须测绘资质与实测数据",
+            "数据署名: GEBCO 2020 / ©OpenStreetMap(ODbL) / OpenSeaMap",
+            "坐标 2000国家大地坐标系(航海用途等同 WGS-84)",
+        ],
+        "symbols_available": sym_files,
+    }
+    return advice
+
+
+def main():
+    os.makedirs(SYM_DIR, exist_ok=True)
+    os.makedirs(SHP_DIR, exist_ok=True)
+    model = json.load(open(os.path.join(config.DATA_DIR, "features.json"),
+                           encoding="utf-8"))
+
+    print("[arcgis] 导出 Shapefile / GeoPackage ...")
+    layers = collect_layers(model)
+    gpkg = os.path.join(OUT_DIR, "海图数据.gpkg")
+    if os.path.exists(gpkg):
+        os.remove(gpkg)
+    for name, gdf in layers.items():
+        gdf.to_file(os.path.join(SHP_DIR, f"{name}.shp"), encoding="utf-8")
+        gdf.to_file(gpkg, layer=name, driver="GPKG")
+        print(f"  {name:<12} {len(gdf)} 要素")
+    # File Geodatabase(ArcMap 也认; 依赖 GDAL OpenFileGDB 写支持, 失败可忽略)
+    try:
+        gdb = os.path.join(OUT_DIR, "海图数据.gdb")
+        if os.path.exists(gdb):
+            import shutil
+            shutil.rmtree(gdb)
+        for name, gdf in layers.items():
+            gdf.to_file(gdb, layer=name, driver="OpenFileGDB")
+        print("  FileGDB: 海图数据.gdb (ArcMap 可直接添加)")
+    except Exception as e:  # noqa: BLE001
+        print(f"  FileGDB 跳过({e}), ArcMap 请用 shp/")
+
+    print("[arcgis] 导出符号图元 ...")
+    sym_files = write_symbols()
+    print(f"  {len(sym_files)} 个 PNG")
+
+    print("[arcgis] 生成智能制图决策书 ...")
+    advice = build_advice(model, layers, sym_files)
+    ap = os.path.join(OUT_DIR, "制图建议.json")
+    json.dump(advice, open(ap, "w", encoding="utf-8"), ensure_ascii=False,
+              indent=2)
+    print(f"[arcgis] 数据包就绪 -> {OUT_DIR}")
+    print("  下一步: 在 ArcGIS Pro 的 Python 中运行 arcgis/make_chart_arcpy.py")
+
+
+if __name__ == "__main__":
+    main()

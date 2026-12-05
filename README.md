@@ -26,7 +26,7 @@ python3 -m venv .venv
 ## 目录结构
 
 ```
-pipeline/            六阶段流水线
+pipeline/            七阶段流水线
   config.py          图幅/图式/数据源配置（改这里换图幅）
   fetch_public_data.py  ① GEBCO/OSM/OpenSeaMap 获取(缓存+多镜像)
   build_features.py  ② 统一要素模型(岸线拓扑/水深/等深线/航标映射)
@@ -34,8 +34,13 @@ pipeline/            六阶段流水线
   render_chart.py    ③ 渲染(分层设色+图廓整饰)
   qa_check.py        ④ 15 项质量门
   export_geojson.py  ⑤ GeoJSON 导出
-  make_webmap.py     ⑥ 交互式网页海图
+  make_webmap.py     ⑥ 动态海图(夜航舰桥 UI)
+  arcgis_bridge.py   ⑦ ArcGIS 数据包(制图决策书+shp/gpkg/符号)
   run_all.py         一键编排
+arcgis/              ArcGIS 生产端
+  make_chart_arcmap.py  ArcMap 一键成图(arcpy.mapping, Desktop 10.x)
+  make_chart_pro.py     ArcGIS Pro 版(arcpy.mp, 备用)
+  publish_agol.py       ArcGIS Online 发布(REST)
 data/                要素模型 + 数据缓存
 output/              全部产品
 docs/                01 总体设计 / 02 GB12319 知识库 / 03 公开数据源

@@ -170,12 +170,16 @@ html,body{margin:0;height:100%;font-family:var(--sans);background:var(--abyss);
 .mk{position:absolute;top:0;left:0;cursor:pointer;will-change:transform}
 .mk img{display:block;width:34px;height:34px;
   filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+/* 注记分级: 概览只留图面纹理, 放大后(>=z12)再出名称, 避免注记糊成一团 */
 .mk .mk-label{position:absolute;left:40px;top:8px;white-space:nowrap;
   font-size:11px;color:var(--signal);text-shadow:0 0 3px #fff,0 0 6px #fff;
-  pointer-events:none}
+  pointer-events:none;display:none}
+body.z-high .mk .mk-label{display:block}
 .mk.aid .mk-label{color:#8a0070}
 .mk .glow{position:absolute;left:50%;top:50%;width:46px;height:46px;
-  margin:-23px 0 0 -23px;border-radius:50%;pointer-events:none;opacity:0}
+  margin:-23px 0 0 -23px;border-radius:50%;pointer-events:none;opacity:0;
+  display:none}
+body.z-high .mk .glow{display:block}
 .mk.light .glow{background:radial-gradient(circle,var(--lc) 0%,transparent 68%)}
 .mk.drying-awake img{filter:drop-shadow(0 0 7px rgba(224,69,61,.85))
   drop-shadow(0 2px 4px rgba(0,0,0,.35))}
@@ -310,10 +314,17 @@ const map = new maplibregl.Map({
     layers: [{id:'bg', type:'background', paint:{'background-color':'#EAF3F8'}}]
   },
   center: [122.15, 30.22],
-  zoom: 11.3,
+  zoom: 11.5,
   maxBounds: [[122.06-0.25, 30.17-0.2], [122.24+0.25, 30.27+0.2]]
 });
 map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+
+/* 注记分级显示: z12 起展开名称与光晕 */
+function updateZoomTier(){
+  document.body.classList.toggle('z-high', map.getZoom() >= 12);
+}
+map.on('zoom', updateZoomTier);
+map.on('load', updateZoomTier);
 
 /* 灯质动画: 按真实节奏生成关键帧 */
 const kfSheet = document.createElement('style');
@@ -512,9 +523,11 @@ map.on('load', () => {
     minzoom:9.5,
     paint:{'circle-radius':1.6,'circle-color':'#14304A','circle-opacity':0.65}});
   map.addLayer({id:'snd-label', type:'symbol', source:'soundings',
-    minzoom:10,
+    minzoom:10.5,
     layout:{'text-field':['to-string',['get','depth']],
-      'text-font':['Open Sans Regular'],'text-size':10,'text-padding':1.5},
+      'text-font':['Open Sans Regular'],
+      'text-size':['interpolate',['linear'],['zoom'],10.5,8.5,12,10.5],
+      'text-padding':1.5},
     paint:{'text-color':'#14304A','text-halo-color':'rgba(255,255,255,0.8)',
       'text-halo-width':1.4}});
   map.addLayer({id:'area-label', type:'symbol', source:'areas',

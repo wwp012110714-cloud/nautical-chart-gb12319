@@ -26,7 +26,8 @@ STAGES = [
     ("③ GB12319 渲染", "render_chart.py", []),
     ("④ 质检", "qa_check.py", []),
     ("⑤ GeoJSON 导出", "export_geojson.py", []),
-    ("⑥ 网页海图", "make_webmap.py", []),
+    ("⑥ 动态海图", "make_webmap.py", []),
+    ("⑦ ArcGIS 数据包", "arcgis_bridge.py", []),
 ]
 
 

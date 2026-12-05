@@ -1,0 +1,136 @@
+# 06 · ArcGIS 联动指南（智能制图 × ArcMap 生产）
+
+> 双引擎架构：**AI 智能制图管"数据与决策"，ArcMap 管"成图与生产"**。
+> 本文针对 **ArcGIS Desktop（ArcMap 10.x）**——如果你用的是 ArcGIS Pro，
+> 见文末附录（脚本不同：ArcMap 用 arcpy.mapping，Pro 用 arcpy.mp）。
+
+## 1. 双引擎分工
+
+```
+┌─────────── AI 智能制图层(本工作流 pipeline/) ───────────┐
+│ ① 公开数据获取 → ② 要素建模 → ③ GB12319 渲染 → ④ 质检   │
+│        ↓ ⑦ arcgis_bridge.py —— 生成 ArcGIS 数据包       │
+│   shp/ (ArcMap 主输入) + 海图数据.gpkg + symbols/(符号)   │
+│   ★制图建议.json(图层顺序/符号映射/标注规则/质检摘要)    │
+└──────────────────────────┬──────────────────────────────┘
+                           ↓
+┌─────────── ArcMap 生产层(arcgis/) ──────────────────────┐
+│ make_chart_arcmap.py  ArcMap 内一键: 加载→符号化→标注→   │
+│                       标题栏填充→导出 PDF/TIFF/mxd       │
+│ publish_agol.py       REST 发布: 托管图层 + Web 地图      │
+└──────────────────────────────────────────────────────────┘
+```
+
+**为什么这样分工？** GB 12319 的图式规则、质检、制图决策（取舍/标注优先级）是
+"知识密集型"→ AI 擅长；图廓排版、印刷输出、样式资产是"生产工具型"→ ArcMap 是
+你手上的行业工具。二者靠 **制图建议.json** 解耦：改图不动脚本，改决策书即可。
+
+> ⚠ ArcMap 读不了 GeoPackage（那是 Pro/QGIS 的格式）——**ArcMap 用 `shp/`**，
+> 数据包里同时给了 gpkg 是为了兼容 Pro/QGIS。
+
+## 2. 三步跑通
+
+### 第一步：生成 ArcGIS 数据包（任意机器，本工作流内）
+```bash
+.venv/bin/python pipeline/arcgis_bridge.py
+```
+产出 `output/arcgis/`：
+| 文件 | 说明 |
+|---|---|
+| `shp/*.shp` | **ArcMap 主输入**：水深/岸线/等深线/碍航物/助航标志/线面设施/注记 9 个图层 |
+| `海图数据.gpkg` | 同内容 GeoPackage（Pro/QGIS 用；ArcMap 请忽略） |
+| `symbols/*.png` | **16 枚 GB 12319 符号图元**——与网页海图同一套，作"图片标记符号"用 |
+| `罗经花.png` | 图廓整饰元素 |
+| `lyr/` | ArcMap 符号模板目录（见 §3） |
+| `制图建议.json` | ★ 智能制图决策书（见 §4） |
+
+### 第二步：ArcMap 一键成图
+1. 把整个项目文件夹拷到装有 ArcMap 的电脑（保持目录结构）
+2. 打开 ArcMap（新建空白地图即可，或打开你的图廓模板 mxd）
+3. 窗口 → Python，执行：
+```python
+execfile(r"D:\你的路径\nautical-chart-gb12319\arcgis\make_chart_arcmap.py")
+```
+自动完成：按决策书顺序加载图层 → 套用符号（.lyr 模板或基础渲染）→
+GB 12319 标注（水深斜体/危险物红/灯质紫红/白光晕）→ 标题栏占位符填充 →
+导出 **PDF + TIFF(300dpi)** + 工程 `海图工程.mxd`。
+
+### 第三步（可选）：发布 ArcGIS Online
+```bash
+python arcgis/publish_agol.py     # 先在脚本头部填账号/门户
+```
+
+## 3. 符号问题（ArcMap 的现实约束，10 分钟一次性配置）
+
+ArcMap 的 arcpy **无法凭空创建图片符号**（Pro 的 CIM 可以，ArcMap 不行）。
+推荐"配一次，永逸"：
+
+1. 运行脚本加载图层后，在 ArcMap 里打开某图层的 符号系统 → 符号选择器 →
+   编辑符号 → 类型选 **图片标记符号** → 选 `symbols/` 对应的 PNG
+   （碍航物按字段 `gb_type` 分类配：rock_* / wreck_* / lighthouse / buoy_*）
+2. 右键图层 → **另存为图层文件**，与 shp 图层同名（如 `hazards.lyr`）存进 `output/arcgis/lyr/`
+3. 以后每次运行脚本都会 `UpdateLayer` 自动套用这些模板
+
+不配模板也能跑：脚本会设置图层顺序/标注/标题栏，符号用 ArcMap 默认渲染，之后手调。
+
+## 4. 制图建议.json —— 智能制图的"决策书"
+
+工作流的智能化不在"画得像"，而在**替你做制图决策**：
+
+| 字段 | 内容 | 例 |
+|---|---|---|
+| `scale_advice` | 依比例尺的取舍决策 | "1:50 000 港湾图：障碍物/航标全保留（安全优先）；水深点图上 9.6mm 达详查密度；岸线不化简" |
+| `layers[].draw_order` | 图层压盖顺序 | 岸线 2 → 等深线 3 → 水深 4 → 碍航物 5 → 航标 6 |
+| `layers[].symbol` | 符号映射 | 按 `gb_type` 映射到 `symbols/` 图元；安全等深线加粗蓝色 |
+| `label_rules` | GB 12319 注记规则 | 实测斜体/干出下划线/灯质紫红/冲突优先级"危险物>航标>水深" |
+| `qa_summary / qa_warns` | 质检结论带入生产 | 14 PASS / 1 WARN（GEBCO 精度警示） |
+| `compliance` | 合规声明 | 演示用途/数据署名/坐标系 |
+
+> 换图幅/改安全水深/调标注：改 `pipeline/config.py` 重跑全流程，
+> 数据包和决策书自动更新，ArcMap 脚本不用动。
+
+## 5. 图廓整饰模板（推荐做一次）
+
+ArcMap 的 arcpy 不能新建版式元素，但能**填充已有元素**。做一个模板 mxd：
+
+1. A3 横版式，画好内图廓/标题栏框架
+2. 添加文本元素，内容写占位符：`{{TITLE}}` `{{CHART_NO}}` `{{SCALE}}`
+   `{{SOUNDING_DATUM}}` `{{HEIGHT_DATUM}}` `{{SOURCES}}` `{{NOTICE}}`
+3. 加入图例、比例尺条、图片元素（命名含"罗经"，指向 `symbols/罗经花.png`）
+4. 保存为 `arcgis/海图模板.mxd`，并在脚本头部 `TEMPLATE_MXD` 填它的路径
+
+运行脚本时占位符自动替换为实际值，罗经花图片自动指向最新 PNG。
+
+## 6. 常见问题
+
+| 问题 | 处理 |
+|---|---|
+| Python 报编码错误 | ArcMap 是 Python 2.7；脚本已双版本兼容，勿改文件编码（UTF-8） |
+| `execfile` 不存在 | 那是 Pro/新版 Python；ArcMap 10.x 用 `execfile`，Pro 用 `exec(open(...).read())` |
+| 找不到 shp 图层 | 确认整个 `output/arcgis/` 都拷贝了；图层名与决策书 `gpkg_layer` 一致 |
+| 符号是默认的 | 见 §3，配一次 .lyr 模板；或在符号选择器里手调 |
+| 标注不显示 | 图层属性 → 标注 勾选；脚本已设 `showLabels`，个别数据框需重启标注 |
+| 想加自己的字体/颜色 | 修改脚本顶部 `LABEL_STYLE` 或决策书 `label_rules` |
+| 没有 ArcMap | 阶段③静态图/阶段⑥动态海图不依赖 ArcGIS；ArcGIS 是"专业生产增强" |
+
+## 7. 合规提醒（发布/共享前必读）
+
+1. 本产品为**演示用途，不得用于航海**；正式航海图出版须测绘资质 + 实测数据
+2. 公开数据衍生品须保留署名：GEBCO 2020 / ©OpenStreetMap (ODbL) / OpenSeaMap
+3. 发布到公网前自查无涉密要素——本演示数据已核查
+
+## 附录：ArcGIS Pro 版（备用）
+
+若日后升级 Pro：用 `arcgis/make_chart_pro.py`（arcpy.mp + CIM 符号，可编程创建
+图片符号和版式，无需 .lyr 模板），数据包里的 `海图数据.gpkg` 直接喂给它。
+在 Pro 的 Python 窗口执行：
+```python
+exec(open(r'D:\你的路径\nautical-chart-gb12319\arcgis\make_chart_pro.py',
+          encoding='utf-8').read())
+```
+
+## 8. 进阶路线
+
+- **P1**：把模板 mxd 做成团队资产（.mxd + .lyr 打包复用）
+- **P2**：ArcToolbox 脚本工具(.tbx)封装三步为向导
+- **P3**：改正通告解析 → 图层增量更新 → 一键重出图（现势性闭环）

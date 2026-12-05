@@ -28,6 +28,7 @@ python pipeline/run_all.py          # 一键全流程; --fetch 强制重抓数�
 | ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 15 项检查, FAIL 清零 |
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
 | ⑥ 动态海图 | `make_webmap.py` | features.json | webmap.html(夜航舰桥 UI, 灯质闪烁/潮汐分析, 单文件) | 无头浏览器截图验证 |
+| ⑦ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
 
 ## GB 12319-2022 强制规则(改图前必读)
 
@@ -60,6 +61,8 @@ python pipeline/run_all.py          # 一键全流程; --fetch 强制重抓数�
 
 ## 扩展点
 
+- ArcGIS 联动: 阶段⑦产出数据包; ArcMap 用 `arcgis/make_chart_arcmap.py`(arcpy.mapping,
+  Python 2.7)一键成图, Pro 用 `make_chart_pro.py`(arcpy.mp); 详见 docs/06
 - 真实测量数据: 在 `fetch_public_data.py` 加加载器, 输出同样的 features.json 结构
 - 航保通告自动解析: 用 LLM 把《改正通告》文本解析成 DEMO_FEATURES 同构 JSON
 - ENC 输出: `export_geojson.py` 属性已按 GB 分类编码, 可续接 S-57/S-101 转换
