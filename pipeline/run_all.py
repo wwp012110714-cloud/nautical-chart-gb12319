@@ -1,0 +1,50 @@
+# -*- coding: utf-8 -*-
+"""
+工作流一键运行: 阶段①→⑥ 全流程编排
+====================================
+  ① fetch_public_data  公开数据获取 (GEBCO/OSM/OpenSeaMap, 带缓存)
+  ② build_features     要素构建 (岸线拓扑/水深/等深线/航标映射/演示要素)
+  ③ render_chart       GB 12319 图式渲染 (PNG/SVG/PDF)
+  ④ qa_check           质检 (15 项质量门)
+  ⑤ export_geojson     数据导出 (GeoJSON)
+  ⑥ make_webmap        交互式网页海图
+
+用法:
+  python run_all.py            # 使用缓存数据(若存在)
+  python run_all.py --fetch    # 强制重新抓取公开数据
+"""
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PY = sys.executable
+STAGES = [
+    ("① 公开数据获取", "fetch_public_data.py", []),
+    ("② 要素构建", "build_features.py", []),
+    ("③ GB12319 渲染", "render_chart.py", []),
+    ("④ 质检", "qa_check.py", []),
+    ("⑤ GeoJSON 导出", "export_geojson.py", []),
+    ("⑥ 网页海图", "make_webmap.py", []),
+]
+
+
+def main():
+    extra = ["--fetch"] if "--fetch" in sys.argv else []
+    t0 = time.time()
+    for name, script, args in STAGES:
+        if script == "fetch_public_data.py":
+            args = extra
+        print(f"\n{'=' * 56}\n  {name}  ({script})\n{'=' * 56}")
+        r = subprocess.run([PY, os.path.join(HERE, script)] + args)
+        if r.returncode != 0:
+            print(f"[run_all] 阶段失败: {name}, 中止")
+            sys.exit(1)
+    print(f"\n{'=' * 56}\n  全流程完成, 用时 {time.time() - t0:.1f}s")
+    print("  产出目录: output/")
+    print(f"{'=' * 56}")
+
+
+if __name__ == "__main__":
+    main()

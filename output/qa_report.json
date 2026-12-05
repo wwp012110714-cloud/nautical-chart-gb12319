@@ -1,0 +1,114 @@
+{
+  "summary": {
+    "PASS": 14,
+    "WARN": 1,
+    "FAIL": 0
+  },
+  "checks": [
+    {
+      "id": "G1",
+      "name": "深度基准面声明",
+      "level": "PASS",
+      "message": "深度基准面 = 理论最低潮面（GB 12319 中国沿海采用理论最低潮面）",
+      "detail": ""
+    },
+    {
+      "id": "G2",
+      "name": "高程基准面声明",
+      "level": "PASS",
+      "message": "高程基准面 = 1985国家高程基准",
+      "detail": ""
+    },
+    {
+      "id": "G3",
+      "name": "图廓整饰完整性",
+      "level": "PASS",
+      "message": "图名/图号/比例尺/投影/单位/版次齐全",
+      "detail": ""
+    },
+    {
+      "id": "G4",
+      "name": "坐标系声明",
+      "level": "PASS",
+      "message": "2000国家大地坐标系(航海用途等同WGS-84)",
+      "detail": ""
+    },
+    {
+      "id": "G5",
+      "name": "磁差与年差",
+      "level": "PASS",
+      "message": "磁差 4°30′西 / 年差约 6′东",
+      "detail": ""
+    },
+    {
+      "id": "G6",
+      "name": "水深点落陆检查",
+      "level": "PASS",
+      "message": "574 个水深点, 落陆 0 个",
+      "detail": ""
+    },
+    {
+      "id": "G7",
+      "name": "水深注记重叠风险",
+      "level": "PASS",
+      "message": "间距 <2.2mm 的注记对: 0 (574 点, 网格间距约 9.6mm)",
+      "detail": ""
+    },
+    {
+      "id": "G8",
+      "name": "灯质注记语法(GB 12319/简写规则)",
+      "level": "PASS",
+      "message": "检查 6 处灯质, 不合规 0",
+      "detail": ""
+    },
+    {
+      "id": "G9",
+      "name": "底质缩写词表(GB/IHO S-4)",
+      "level": "PASS",
+      "message": "底质注记合法: soM、cS、S/M",
+      "detail": ""
+    },
+    {
+      "id": "G10",
+      "name": "干出高度注记",
+      "level": "PASS",
+      "message": "干出高度 [('demo-rock-2', 1.8), ('demo-wreck-3', 1.2)]（正值, 深度基准面以上）",
+      "detail": "[]"
+    },
+    {
+      "id": "G11",
+      "name": "危险物危险线配置",
+      "level": "PASS",
+      "message": "5 处危险物均已按图式加绘危险线(点线圈)",
+      "detail": ""
+    },
+    {
+      "id": "G12",
+      "name": "安全等深线(5.0m)",
+      "level": "PASS",
+      "message": "等深线层级: [5, 10, 20, 30, 50] m; 安全等深线依吃水设定后加粗表示",
+      "detail": ""
+    },
+    {
+      "id": "G13",
+      "name": "数据源与版权标注",
+      "level": "PASS",
+      "message": "GEBCO / OpenStreetMap(ODbL) / OpenSeaMap 均须在图廓外注明",
+      "detail": ""
+    },
+    {
+      "id": "G14",
+      "name": "演示要素披露",
+      "level": "PASS",
+      "message": "水深/岸线/6处航标为公开数据; 其余碍航物与航标为演示要素",
+      "detail": ""
+    },
+    {
+      "id": "G15",
+      "name": "数据精度 vs 比例尺",
+      "level": "WARN",
+      "message": "GEBCO 分辨率约 450m, 用于 1:50,000 港湾图仅供作业演示; 正式出版须使用海道测量实测数据(GB 12327《海道测量规范》)",
+      "detail": ""
+    }
+  ]
+}

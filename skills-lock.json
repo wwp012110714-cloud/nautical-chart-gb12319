@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "Quality Gates": {
+      "commit": "8b1fccd8ccbbe73e928037b76028caf79900b12e",
+      "computedHash": "21026cbbf3694fbe93b008053746d311fe32bde19f0628a9088807b306b4b251",
+      "skillPath": "plugins/dev-intelligence/skills/quality-gates/SKILL.md",
+      "source": "hedera-dev/hedera-skills",
+      "sourceType": "github"
+    },
+    "geopandas": {
+      "commit": "e7d2e4b27ed678da180fbd1f14d7452bb20750d4",
+      "computedHash": "3be880505bf0e7ed3d8c07614896be168cc3a2c48dca079721db86fee08fda8c",
+      "skillPath": "cli-tool/components/skills/scientific/geopandas/SKILL.md",
+      "source": "davila7/claude-code-templates",
+      "sourceType": "github"
+    },
+    "geospatial-data-pipeline": {
+      "commit": "f3688811a5be25896a1522bb3161532728d2db30",
+      "computedHash": "53073126c8bcd1ffd9496bf2c1139cbba5dd4cf6d521d90f0ea616edee9df4fd",
+      "skillPath": ".claude/skills/geospatial-data-pipeline/SKILL.md",
+      "source": "curiositech/some_claude_skills",
+      "sourceType": "github"
+    },
+    "maplibre-cartography": {
+      "commit": "73167e3dfc415f687e39dfe404fb9626db0ece35",
+      "computedHash": "403a0942529a01a2b1bde7ac163e3e558c086814bb6b454b8c74d44da6026374",
+      "skillPath": "skills/maplibre-cartography/SKILL.md",
+      "source": "maplibre/maplibre-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

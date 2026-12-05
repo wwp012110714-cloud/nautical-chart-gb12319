@@ -1,0 +1,11 @@
+# 虚拟环境与本地资源
+.venv/
+.fonts/
+__pycache__/
+*.pyc
+
+# Agent 工具配置
+.claude/
+output/_debug.html
+
+# 字体请按 docs/03 或 README 自行下载(Noto Sans CJK SC)
