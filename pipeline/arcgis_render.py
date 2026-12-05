@@ -1,20 +1,26 @@
 # -*- coding: utf-8 -*-
 """
-工作流阶段⑧: ArcGIS 智能制图(自动化调度)
+工作流阶段⑦: ArcGIS 智能制图(自动化调度)
 ==========================================
-把 ArcGIS 成图纳入流水线, `run_all.py` 一键跑到底:
+把 ArcMap 成图纳入流水线, `run_all.py` 一键跑到底:
 
   发现 ArcGIS 环境(Desktop 优先, Pro 备用)
-    -> 用 ArcGIS 的 Python 后台运行成图核心(arcpy)
-    -> 数据包 + 制图决策书 -> 符号化/标注/图廓整饰 -> PDF/TIFF/mxd
+    -> 按顺序跑四个阶段(顺序不能换, 原因见下表)
+    -> PDF/TIFF/PNG + 海图工程.mxd
 
-无头自动化说明:
-  - ArcMap(arcpy.mapping) 独立运行需要一个图廓模板 MXD(config.ARCGIS.template_mxd,
-    一次制作, 永久复用, 见 docs/06 §5); 无模板时本阶段跳过并给出指引
-  - 符号精调需一次性保存 .lyr 到 output/arcgis/lyr/(ArcMap 的 arcpy 限制),
-    之后全自动套用
-  - 未安装 ArcGIS 的机器: 本阶段自动跳过(exit 2), 其余阶段不受影响
+ArcMap 四个阶段(都在 arcgis/, 用 ArcGIS 自带 Python 2.7):
 
+  | 阶段 | 脚本 | 做什么 |
+  |---|---|---|
+  | 1 | make_chart_arcmap_arcpy.py | 套 A1 空白模板 -> 图框 589x312mm @1:50000 -> 加 10 图层 -> 存 mxd |
+  | 2 | apply_symbols_ao.py | ArcObjects 写 GB 12319 符号(填色/线型/图片图标)与注记 |
+  | 3 | layout_ao.py | 自绘图廓/图名/资料表/图例/比例尺条/指北针 |
+  | 4 | finalize_extent.py | 重钉图框 -> 存盘 -> 导出成品 |
+
+为什么必须有阶段 4: ArcObjects 打开并保存文档会把数据框重置成"所有图层外包络"
+(比例尺从 1:50000 漂到 1:70129), 必须在最后重新钉一遍再导出。
+
+无 ArcGIS 的机器: 本阶段自动跳过(exit 2), 其余阶段不受影响。
 退出码: 0=完成  2=跳过(环境/模板缺失)  1=失败
 """
 import glob
@@ -27,6 +33,14 @@ import config
 
 ROOT = config.ROOT
 ARC_DIR = os.path.join(ROOT, "arcgis")
+
+# ArcMap 四阶段, 顺序不可调换(阶段 2/3 会重置数据框范围, 故 4 必须最后)
+STAGES = (
+    ("make_chart_arcmap_arcpy.py", u"几何 / 严格比例尺 / 图层"),
+    ("apply_symbols_ao.py", u"GB 12319 符号 + 注记(ArcObjects)"),
+    ("layout_ao.py", u"图廓整饰(ArcObjects)"),
+    ("finalize_extent.py", u"重钉图框 + 导出成品"),
+)
 
 
 def _registry_python_candidates():
@@ -123,35 +137,44 @@ def main():
         print("[ArcGIS] 配置为禁用, 跳过")
         return 2
 
-    tpl = config.ARCGIS.get("template_mxd") or os.path.join(ARC_DIR,
-                                                            "海图模板.mxd")
-    flags = []
+    # 导出开关由 export_mxd.py 读环境变量(arcpy 阶段脚本不吃命令行参数)
     if not config.ARCGIS.get("export_pdf", True):
-        flags.append("--no-pdf")
+        os.environ["CHART_NO_PDF"] = "1"
     if not config.ARCGIS.get("export_tiff", True):
-        flags.append("--no-tif")
+        os.environ["CHART_NO_TIF"] = "1"
 
     # —— 路线A: ArcGIS Desktop(ArcMap) ——
     dpy = _find_desktop_python()
     if dpy:
-        if not os.path.exists(tpl):
-            print("[ArcGIS] 警告: 缺图廓模板 MXD(" + tpl + ")")
-            print("  ArcMap 的 arcpy 不能凭空创建版式元素, 需一次性制作模板:")
-            print("  见 docs/06-ArcGIS联动指南.md §5; 本阶段跳过")
-            return 2
-        print("[ArcGIS] 调用本地 ArcMap 引擎(arcpy, 后台): " + dpy)
-        script = os.path.join(ARC_DIR, "make_chart_arcmap.py")
-        rc = _run([dpy, script, ROOT, "--template", tpl] + flags, ARC_DIR)
-        if rc == 0:
-            _maybe_open(os.path.join(config.OUTPUT_DIR, "arcgis",
-                                     u"海图工程.mxd"))
-        return 0 if rc == 0 else 1
+        print("[ArcGIS] 调用本地 ArcMap 引擎(arcpy 2.7, 后台): " + dpy)
+        for i, (script, what) in enumerate(STAGES, 1):
+            print("[ArcGIS] 阶段 %d/%d  %s  —— %s"
+                  % (i, len(STAGES), script, what))
+            rc = _run([dpy, os.path.join(ARC_DIR, script)], ARC_DIR)
+            if rc == 2:
+                print("[ArcGIS] 缺 ISO A1 空白模板 mxd, 本阶段跳过")
+                print("  模板在 ArcGIS 安装目录 MapTemplates 下, 也可用环境变量")
+                print("  ARCGIS_A1_TEMPLATE=<...\\ISO A1 Landscape.mxd> 指定")
+                return 2
+            if rc != 0:
+                print("[ArcGIS] 阶段 %d 失败(exit=%d), 中止; 上游阶段产物可复查"
+                      % (i, rc))
+                return 1
+        mxd = os.path.join(config.OUTPUT_DIR, "arcgis", u"海图工程.mxd")
+        if os.path.exists(mxd):
+            _maybe_open(mxd)
+        return 0
 
     # —— 路线B: ArcGIS Pro(备用) ——
     ppy = _find_pro_python()
     if ppy:
         print("[ArcGIS] 调用本地 ArcGIS Pro 引擎(arcpy, 后台): " + ppy)
         script = os.path.join(ARC_DIR, "make_chart_pro.py")
+        flags = []
+        if not config.ARCGIS.get("export_pdf", True):
+            flags.append("--no-pdf")
+        if not config.ARCGIS.get("export_tiff", True):
+            flags.append("--no-tif")
         rc = _run([ppy, script, ROOT] + flags, ARC_DIR)
         if rc == 0:
             _maybe_open(os.path.join(config.OUTPUT_DIR, "arcgis",

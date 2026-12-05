@@ -15,8 +15,11 @@
 └──────────────────────────┬──────────────────────────────┘
                            ↓
 ┌─────────── ArcMap 生产层(arcgis/) ──────────────────────┐
-│ make_chart_arcmap.py  ArcMap 内一键: 加载→符号化→标注→   │
-│                       标题栏填充→导出 PDF/TIFF/mxd       │
+│ 四阶段(顺序固定):                                        │
+│   1 make_chart_arcmap_arcpy  图框/比例尺/图层            │
+│   2 apply_symbols_ao         GB 符号 + 注记              │
+│   3 layout_ao                图廓/图名/图例/比例尺条      │
+│   4 finalize_extent          重钉图框 + 导出 PDF/TIF/PNG │
 │ publish_agol.py       REST 发布: 托管图层 + Web 地图      │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -45,15 +48,21 @@
 阶段⑦的自动化逻辑（`pipeline/arcgis_render.py`）：
 1. **发现 ArcGIS 环境**：ArcGIS Desktop 的 Python（如 `C:\Python27\ArcGIS10.8\python.exe`，
    可用 `config.ARCGIS` 或环境变量 `ARCGIS_PYTHON` 指定）→ 优先；找不到则试 Pro 的 Python
-2. **后台调用 arcpy 成图**：数据包 + 制图决策书 → 符号化/标注/图廓 → PDF/TIFF/mxd
-3. **优雅降级**：无 ArcGIS 的机器自动跳过（exit 2），其余产出不受影响；
-   缺图廓模板时给出一次性制作指引后跳过
+2. **按序跑四个阶段**（ArcMap 路线，顺序不能换，详见 §2d）：
 
-自动化需要的两个"一次性配置"（10 分钟，之后永久自动）：
-| 一次性配置 | 为什么 | 做法 |
-|---|---|---|
-| 图廓模板 MXD | ArcMap 的 arcpy 不能凭空创建版式元素 | `config.ARCGIS.template_mxd` 指向按 §5 制作的模板 |
-| 符号 .lyr 模板 | arcpy 不能凭空创建图片符号 | §3：配好符号另存 `output/arcgis/lyr/` |
+   | 阶段 | 脚本 | 做什么 |
+   |---|---|---|
+   | 1 | `make_chart_arcmap_arcpy.py` | 套 ISO A1 空白模板 → 清版面 → 图框 589×312 mm、严格 1:50 000 → 加 10 图层 → 存 `.mxd` |
+   | 2 | `apply_symbols_ao.py` | ArcObjects 写 GB 符号（填充/线型/PictureMarker 图标）与注记 |
+   | 3 | `layout_ao.py` | 自绘图廓、图名、资料表、图例、比例尺条、指北针 |
+   | 4 | `finalize_extent.py` | 重钉图框 → 存盘 → 导出 PDF/TIF/PNG（300 dpi） |
+
+3. **优雅降级**：无 ArcGIS 的机器自动跳过（exit 2），其余产出不受影响
+
+**不需要手工配置**：A1 空白模板由脚本在 ArcGIS 安装目录里自动查找
+（`MapTemplates/Standard Page Sizes/ISO (A) Page Sizes/ISO A1 Landscape.mxd`，
+可用环境变量 `ARCGIS_A1_TEMPLATE` 指定）；符号、注记、图廓全部程序化生成。
+旧版文档要求的"符号 `.lyr` 模板"已不再需要（见 §3）。
 
 > 只想单独跑这一阶段：`python pipeline/arcgis_render.py`。
 > 只想手动在 ArcGIS 里点：用工具箱（§2b）。
@@ -140,18 +149,40 @@ ArcMap 出图时额外导出 ArcMap底图.png
 底图负责"专业图面"，动态层负责"航海交互"，各司其职。
 标题栏会自动标注 `底图 ArcMap 成图(动态要素为矢量叠加)`。
 
-## 3. 符号问题（ArcMap 的现实约束，10 分钟一次性配置）
+## 3. 符号问题（已解决：ArcObjects 直写，不用 .lyr）
 
-ArcMap 的 arcpy **无法凭空创建图片符号**（Pro 的 CIM 可以，ArcMap 不行）。
-推荐"配一次，永逸"：
+早期结论"arcpy 建不出图片符号，只能手配 `.lyr`"只说对了一半：**纯 arcpy 确实不行，
+ArcObjects 可以**。关键是先用 `import arcpy` 初始化许可，再用 comtypes 调
+`IPictureMarkerSymbol` 等接口——不 `import arcpy` 时所有 ArcObjects 调用一律返回
+`E_NOTIMPL`，很容易被误判成"ArcObjects 不可用"（本项目就误判过一轮）。
 
-1. 运行脚本加载图层后，在 ArcMap 里打开某图层的 符号系统 → 符号选择器 →
-   编辑符号 → 类型选 **图片标记符号** → 选 `symbols/` 对应的 PNG
-   （碍航物按字段 `gb_type` 分类配：rock_* / wreck_* / lighthouse / buoy_*）
-2. 右键图层 → **另存为图层文件**，与 shp 图层同名（如 `hazards.lyr`）存进 `output/arcgis/lyr/`
-3. 以后每次运行脚本都会 `UpdateLayer` 自动套用这些模板
+现在的做法（`arcgis/apply_symbols_ao.py`）：
 
-不配模板也能跑：脚本会设置图层顺序/标注/标题栏，符号用 ArcMap 默认渲染，之后手调。
+1. `symbols_bmp/*.bmp` 由 `pipeline/make_webmap.py:render_icons()` 用**与网页相同的
+   GB 绘图函数**渲染 —— 三者（静态图 / webmap.html / ArcMap）共用一份符号定义
+2. 每个图层写 `SimpleRenderer` / `UniqueValueRenderer`（按 `gb_type` 分类）
+3. 点符号用 `PictureMarkerSymbol`：**白底 BMP + 白色设为透明色**
+   （ArcGIS 10.x 不支持 PNG alpha，用 PNG 只剩一个小黑点）
+4. 图标按 alpha bbox 裁剪并方形化，否则符号只占画布一角，看起来像"被缩小了"
+5. `geo.ScaleSymbols = False`，否则 1:50 000 下图标被自动压缩
+
+结果：ArcMap 的灯塔带光芒、锚地是圆圈十字、沉船是椭圆，与网页形状一致。
+
+> 图例也别让 ArcMap 生成：`LegendElement` 在 10.8 里没有 `delete()`、样式也不受控，
+> 由 `layout_ao.py` 按 74×52 mm 图例框自绘 18 项。
+
+## 3b. 五条实测教训（改 ArcMap 侧之前先看这张表）
+
+| 症状 | 根因 | 处理 |
+|---|---|---|
+| 图面全空白，比例尺 1:1 682 580 | A1 模板版面单位是**毫米**，代码按英寸赋值 → 数据框被压成 23×12 mm | 版面一律毫米；尺寸只从 `arcgis/chart_frame.py` 取 |
+| 陆地被水蓝盖住，陆地色 0 像素 | `water.shp` / `land.shp` 是两个各自独立的全幅面，互相重叠 | 改互补面：陆地 = 陆域环 − 内部水域环；海域 = 图幅矩形 − 陆地（`pipeline/arcgis_bridge.py` 生成） |
+| 出图变 1:70 129 | ArcObjects 打开再保存，数据框被重置成"所有图层外包络" | 阶段 4 `finalize_extent.py` 重钉图框后再导出 |
+| 水深注记印两遍，满图 `sounding`/`contour` | arcpy `labelClasses` 与 ArcObjects `AnnotationProperties` 各一套；默认标注类把 `gb_type` 当表达式 | 只留 AO 一套；`set_label()` 里先 `coll.Clear()` |
+| 航标只剩小圆点 | PNG alpha 不支持 / 图标只占画布一角 / `ScaleSymbols` 缩图 | 白底 BMP + 白色透明、裁剪方形化、关 `ScaleSymbols` |
+
+验收：`C:\Python27\ArcGIS10.8\python.exe arcgis\check_mxd.py`（只读），
+应输出「图框 589.0 x 312.0 @(29.0,160.0)」「比例尺 1:50000 OK」与 10 个图层。
 
 ## 4. 制图建议.json —— 智能制图的"决策书"
 
@@ -169,17 +200,28 @@ ArcMap 的 arcpy **无法凭空创建图片符号**（Pro 的 CIM 可以，ArcMa
 > 换图幅/改安全水深/调标注：改 `pipeline/config.py` 重跑全流程，
 > 数据包和决策书自动更新，ArcMap 脚本不用动。
 
-## 5. 图廓整饰模板（推荐做一次）
+## 5. 图廓整饰（自绘，不用再做模板）
 
-ArcMap 的 arcpy 不能新建版式元素，但能**填充已有元素**。做一个模板 mxd：
+旧方案是"做一个带占位符的图廓模板 mxd，脚本填占位符"。实测这条路在 10.8 上不划算：
 
-1. A3 横版式，画好内图廓/标题栏框架
-2. 添加文本元素，内容写占位符：`{{TITLE}}` `{{CHART_NO}}` `{{SCALE}}`
-   `{{SOUNDING_DATUM}}` `{{HEIGHT_DATUM}}` `{{SOURCES}}` `{{NOTICE}}`
-3. 加入图例、比例尺条、图片元素（命名含"罗经"，指向 `symbols/罗经花.png`）
-4. 保存为 `arcgis/海图模板.mxd`，并在脚本头部 `TEMPLATE_MXD` 填它的路径
+- 模板自带的图例/比例尺是 Legacy `LegendElement` / `MapSurroundElement`，**没有
+  `delete()`**；`LocateElements` 又不接受筛选参数，清不掉，会和自绘整饰重叠
+- 占位符替换要求手工命名每个元素，换图幅/换语言还得再改模板
 
-运行脚本时占位符自动替换为实际值，罗经花图片自动指向最新 PNG。
+现在只需要一份**空白** A1 模板（ArcGIS 自带 `ISO A1 Landscape.mxd`，
+只有空数据框），图廓整饰由 `arcgis/layout_ao.py` 用 ArcObjects 全程序化绘制：
+
+| 元素 | 位置/尺寸（mm） | 内容 |
+|---|---|---|
+| 外图廓 + 内图廓 | 29,160 → 618,472 | 双线，内框即数据框边 |
+| 图名 | 29,148 → 618,162 | 吴淞口及长江口南港航道图 + 副题 |
+| 资料表 | 标题下方 7 行 | 图号/比例尺/投影/坐标系/深度基准/高程基准/安全水深 |
+| 图例 | 右侧 74×52 | 18 项，含点/线/面三类样板 |
+| 比例尺条 + 指北针 | 图廓右下 | 分划 0–1–2 km，真北 |
+| 制图说明 | 图廓左下 | 数据来源、许可证、"不得用于航海" |
+
+> 换比例尺或图幅：只改 `arcgis/chart_frame.py` 的 `SCALE` 与图面尺寸，
+> 整饰跟着走（同一份常量）。
 
 ## 6. 常见问题
 
@@ -188,7 +230,11 @@ ArcMap 的 arcpy 不能新建版式元素，但能**填充已有元素**。做�
 | Python 报编码错误 | ArcMap 是 Python 2.7；脚本已双版本兼容，勿改文件编码（UTF-8） |
 | `execfile` 不存在 | 那是 Pro/新版 Python；ArcMap 10.x 用 `execfile`，Pro 用 `exec(open(...).read())` |
 | 找不到 shp 图层 | 确认整个 `output/arcgis/` 都拷贝了；图层名与决策书 `gpkg_layer` 一致 |
-| 符号是默认的 | 见 §3，配一次 .lyr 模板；或在符号选择器里手调 |
+| 符号是默认的 | 没跑阶段 2；或 ArcObjects 调用前忘了 `import arcpy`（会全部 E_NOTIMPL） |
+| 图面空白 / 比例尺是 1:1682580 之类 | 版面单位搞错（毫米 vs 英寸），尺寸改回从 `chart_frame.py` 取 |
+| 陆地不显示，只有一片水蓝 | 海域/陆地两个面重叠，检查 `arcgis_bridge.py` 是否生成互补面 |
+| 比例尺变成 1:70 129 | 少了阶段 4，ArcObjects 保存时把数据框重置了 |
+| 写 mxd 报 Error 32 | `.mxd` 正在 ArcMap 里打开，先关闭 |
 | 标注不显示 | 图层属性 → 标注 勾选；脚本已设 `showLabels`，个别数据框需重启标注 |
 | 想加自己的字体/颜色 | 修改脚本顶部 `LABEL_STYLE` 或决策书 `label_rules` |
 | 没有 ArcMap | 阶段③静态图/阶段⑥动态海图不依赖 ArcGIS；ArcGIS 是"专业生产增强" |

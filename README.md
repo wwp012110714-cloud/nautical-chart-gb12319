@@ -33,6 +33,24 @@ python3 -m venv .venv
 | `chart_features.geojson` / `chart_soundings.geojson` | 结构化要素数据（GB 分类编码） |
 | `webmap.html` | 动态海图（灯质闪烁模拟/潮汐安全水深分析/图层开关，单文件双击即开） |
 
+## ArcMap 出图（四阶段，可选）
+
+有 ArcGIS Desktop 10.8 的机器上，阶段⑦会自动调本地 ArcMap 出专业成图；
+也可手动按顺序跑（顺序不能换）：
+
+```bat
+C:\Python27\ArcGIS10.8\python.exe arcgis\make_chart_arcmap_arcpy.py  :: ① 图框 / 比例尺 / 图层
+C:\Python27\ArcGIS10.8\python.exe arcgis\apply_symbols_ao.py         :: ② GB 符号 + 注记
+C:\Python27\ArcGIS10.8\python.exe arcgis\layout_ao.py                :: ③ 图廓 / 图名 / 图例
+C:\Python27\ArcGIS10.8\python.exe arcgis\finalize_extent.py          :: ④ 重钉图框 + 导出
+C:\Python27\ArcGIS10.8\python.exe arcgis\check_mxd.py                :: 体检(只读)
+```
+
+为什么 ④ 不能省：②③ 用 ArcObjects 打开并保存文档后，ArcMap 会把数据框重置成
+"所有图层外包络"，比例尺从 1:50 000 漂到 1:70 129；④ 重新钉一遍再导出才准。
+符号与网页同源（同一批 GB 绘图函数 → BMP → `PictureMarkerSymbol`），形状一致。
+细节与踩坑记录见 `arcgis/README_ArcMap本地出图.md`。
+
 ## 目录结构
 
 ```
@@ -49,8 +67,14 @@ pipeline/            任务书+八阶段流水线
   make_webmap.py     ⑧ 动态海图(基于 ArcMap 成图底图, 夜航舰桥 UI)
   run_all.py         一键编排(八阶段)
 arcgis/              ArcGIS 生产端(智能制图直接在 ArcGIS 里发生)
-  GB12319智能制图.pyt    ★ ArcToolbox 工具箱: 双击一键智能制图/数据准备
-  make_chart_arcmap.py  成图核心(arcpy.mapping, Desktop 10.x)
+  chart_frame.py        ★ 图框几何唯一来源(比例尺/图面尺寸/投影中心)
+  make_chart_arcmap_arcpy.py  ① 图框+严格比例尺+图层(arcpy.mapping)
+  apply_symbols_ao.py         ② GB 符号+注记(ArcObjects)
+  layout_ao.py                ③ 图廓/图名/图例/比例尺条(ArcObjects)
+  finalize_extent.py          ④ 重钉图框+导出 PDF/TIF/PNG(300dpi)
+  check_mxd.py          成图体检(只读: 比例尺/图框/四角/图层)
+  GB12319智能制图.pyt     ArcToolbox 工具箱: 双击一键智能制图/数据准备
+  make_chart_arcmap.py  旧版成图核心(仅参考)
   make_chart_pro.py     ArcGIS Pro 版(arcpy.mp, 备用)
   publish_agol.py       ArcGIS Online 发布(REST)
 data/                要素模型 + 数据缓存

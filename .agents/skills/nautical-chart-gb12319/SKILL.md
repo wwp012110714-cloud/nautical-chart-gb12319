@@ -52,8 +52,64 @@ python pipeline/run_all.py                       # 按现有任务书出图
 | ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 15 项检查, FAIL 清零 |
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
 | ⑥ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
-| ⑦ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/mxd + ArcMap底图.png(自动调用本地 ArcMap; 无环境跳过) | 优雅降级 |
+| ⑦ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/PNG + `海图工程.mxd`(自动调本地 ArcMap 跑四阶段; 无环境跳过) | `arcgis/check_mxd.py`: 比例尺 1:50 000 / 图框 589×312 mm |
 | ⑧ 动态海图 | `make_webmap.py` | features.json + ArcMap底图.png | webmap.html(基于 ArcMap 成图的动态海图; 无底图回退矢量模式) | 无头浏览器截图验证 |
+
+## ⑦ ArcMap 本地出图(四阶段, 顺序不能换)
+
+阶段⑥只到数据包; 真正的专业成图由 `arcgis/` 下四个脚本在 ArcMap 里跑
+(用 ArcGIS 自带 `C:\Python27\ArcGIS10.8\python.exe`, 2.7 / 32 位)。
+`pipeline/arcgis_render.py` 已把四阶段串成一条链, `run_all.py` 一键跑到底。
+
+| 阶段 | 脚本 | 做什么 | 关键约束 |
+|---|---|---|---|
+| 1 | `make_chart_arcmap_arcpy.py` | 套 ISO A1 空白模板 → 清版面 → 图框 589×312 mm、严格 1:50 000 → 加 10 图层 → 存 `.mxd` | 模板自动发现; 可用 `ARCGIS_A1_TEMPLATE` 覆盖 |
+| 2 | `apply_symbols_ao.py` | ArcObjects 写 GB 符号(填充/线型/PictureMarker 图标)与注记 | 必须先 `import arcpy` 拿许可, 否则全部 E_NOTIMPL |
+| 3 | `layout_ao.py` | 自绘图廓、图名、资料表、18 项图例、比例尺条、指北针、制图说明 | 单位毫米, 坐标必须与阶段 1 同源 |
+| 4 | `finalize_extent.py` | 重钉图框 → 存盘 → 导出 PDF/TIF/PNG(300 dpi) | 少这一步比例尺必漂 |
+
+单跑: `python pipeline/arcgis_render.py`(无 ArcGIS 的机器 exit 2 跳过, 不影响其余阶段)。
+
+### 图框几何只有一个来源: `arcgis/chart_frame.py`
+
+`SCALE / PAGE_W,H / MAP_L,B,W,H / LON0,LAT0` 全在此。**任何脚本都不许各写一份尺寸**,
+否则图框与图廓必然错位。
+
+- 先定图面 589×312 mm, 再按 1:50 000 **反算地理范围**(不是先有经纬度再凑纸面)
+- 中心点的墨卡托坐标交给 `projectAs()`; 手写 `R·cosφ₀·ln(tan(...))` 与 ArcGIS 的
+  椭球墨卡托差约 9.6 km, 整幅图会偏移
+- 版面单位是**毫米**: 10.8 的 `PageSize` 没有 `pageUnits` 属性, 单位靠 A1 尺寸反推,
+  别按英寸赋值
+
+### 五条实测教训(踩过就别再踩)
+
+| 症状 | 根因 | 处理 |
+|---|---|---|
+| 图面全空白, 比例尺 1:1 682 580 | A1 版面单位是毫米, 代码按英寸赋值 → 数据框压成 23 mm | 版面一律毫米, 尺寸取自 `chart_frame` |
+| 陆地被水蓝盖住, 陆地色 0 像素 | `water.shp` / `land.shp` 是两个各自独立的全幅面, 互相重叠 | 改互补面: 陆地 = 陆域环 − 内部水域环; 海域 = 图幅矩形 − 陆地(在 `arcgis_bridge.py` 生成) |
+| 出图变 1:70 129 | ArcObjects 打开再保存, 数据框被重置成"所有图层外包络" | 阶段 4 重钉图框后再导出 |
+| 水深注记印两遍、满图 `sounding`/`contour` | arcpy `labelClasses` 与 ArcObjects `AnnotationProperties` 各一套; 默认标注类把 `gb_type` 当表达式 | 只留 AO 一套; `set_label()` 先 `coll.Clear()` |
+| 航标只剩小圆点 | ① PNG 带 alpha 不被 10.x 支持 ② 图标只占画布一角 ③ `ScaleSymbols` 缩图 | 白底 BMP + 白色设透明色; 按 alpha bbox 裁剪方形化; `ScaleSymbols=False`, 尺寸 10–13 pt |
+
+### 符号/图例必须与网页同源
+
+- `symbols_bmp/*.bmp` 由 `pipeline/make_webmap.py:render_icons()` 用与 `webmap.html`
+  同一套 GB 绘图函数渲染, ArcMap 侧用 `PictureMarkerSymbol` 加载 →
+  形状与网页完全一致。**不要**在 ArcMap 里另配一套符号。
+- 图例别用 ArcMap 的 `LegendElement`(删不掉、样式失控), 由 `layout_ao.py` 自绘。
+- 模板必须选**空白** A1: 自带图例/比例尺的模板在 10.8 里删不掉
+  (Legacy `LegendElement` 无 `delete()`, `LocateElements` 不认参数), 会与自绘整饰重叠。
+
+### 验收(改完必查, 别只靠肉眼看图)
+
+```bat
+:: 只读体检: 页面 841x594、图框 589x312、比例尺 1:50000、四角经纬度、图层与符号类型
+C:\Python27\ArcGIS10.8\python.exe arcgis\check_mxd.py
+```
+
+- 像素统计查配色: 陆地米黄应占 20–30%, 若为 0 就是海陆压盖问题复发
+- PDF 页面应为 841×594 mm 且字体已嵌入
+- `.mxd` 在 ArcMap 里打开时重跑会报 Error 32, 先关闭
 
 ## GB 12319-2022 强制规则(改图前必读)
 
@@ -96,8 +152,11 @@ python pipeline/run_all.py                       # 按现有任务书出图
 
 ## 扩展点
 
-- ArcGIS 联动: 阶段⑦产出数据包; ArcMap 用 `arcgis/make_chart_arcmap.py`(arcpy.mapping,
-  Python 2.7)一键成图, Pro 用 `make_chart_pro.py`(arcpy.mp); 详见 docs/06
+- ArcGIS 联动: 阶段⑥产数据包, 阶段⑦调本地 ArcMap 跑四阶段(`arcgis/`, arcpy 2.7 +
+  ArcObjects); Pro 用户用 `arcgis/make_chart_pro.py`(arcpy.mp)。详见 docs/06 与
+  `arcgis/README_ArcMap本地出图.md`
+- 换比例尺: 改 `chart_frame.py` 的 `SCALE` 与图面尺寸, 四阶段自动跟随(图廓整饰也读同一份)
+- 自定符号: 改 `pipeline/gb12319.py` 的绘图函数 → 静态图、网页、ArcMap 同步生效
 - 真实测量数据: 在 `fetch_public_data.py` 加加载器, 输出同样的 features.json 结构
 - 航保通告自动解析: 用 LLM 把《改正通告》文本解析成 DEMO_FEATURES 同构 JSON
 - ENC 输出: `export_geojson.py` 属性已按 GB 分类编码, 可续接 S-57/S-101 转换
