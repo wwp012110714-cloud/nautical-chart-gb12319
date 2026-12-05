@@ -7,6 +7,13 @@
       "source": "hedera-dev/hedera-skills",
       "sourceType": "github"
     },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
     "geopandas": {
       "commit": "e7d2e4b27ed678da180fbd1f14d7452bb20750d4",
       "computedHash": "3be880505bf0e7ed3d8c07614896be168cc3a2c48dca079721db86fee08fda8c",

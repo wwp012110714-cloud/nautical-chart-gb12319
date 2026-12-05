@@ -21,7 +21,7 @@ python3 -m venv .venv
 | `海图_GB12319_演示图.png / .svg / .pdf` | GB 12319 图式海图（岱山长涂港及附近水域 1:50 000） |
 | `质检报告.html` / `qa_report.json` | 15 项质量门结果（当前 14 PASS / 1 WARN / 0 FAIL） |
 | `chart_features.geojson` / `chart_soundings.geojson` | 结构化要素数据（GB 分类编码） |
-| `webmap.html` | MapLibre 交互式网页海图 |
+| `webmap.html` | 动态海图（灯质闪烁模拟/潮汐安全水深分析/图层开关，单文件双击即开） |
 
 ## 目录结构
 

@@ -27,7 +27,7 @@ python pipeline/run_all.py          # 一键全流程; --fetch 强制重抓数�
 | ③ 图式渲染 | `render_chart.py` | features.json | PNG / SVG / PDF 海图 | 图廓整饰齐全 |
 | ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 15 项检查, FAIL 清零 |
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
-| ⑥ 网页海图 | `make_webmap.py` | features.json | webmap.html(MapLibre) | JS 语法校验 |
+| ⑥ 动态海图 | `make_webmap.py` | features.json | webmap.html(夜航舰桥 UI, 灯质闪烁/潮汐分析, 单文件) | 无头浏览器截图验证 |
 
 ## GB 12319-2022 强制规则(改图前必读)
 
