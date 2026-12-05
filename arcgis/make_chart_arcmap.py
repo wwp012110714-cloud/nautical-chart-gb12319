@@ -200,6 +200,15 @@ def export_base_image(mxd, df, out_png):
                 l.visible = False
                 hidden.append(l)
         mapping.ExportToPNG(mxd, out_png, data_frame=df, df_export_width=1800)
+        try:
+            meta = {"bbox": {"lat_min": df.extent.YMin, "lon_min": df.extent.XMin,
+                             "lat_max": df.extent.YMax, "lon_max": df.extent.XMax},
+                    "chart_no": CH.get("chart_no")}
+            import json as _j
+            _j.dump(meta, open(out_png + ".meta.json", "w", encoding="utf-8"),
+                    ensure_ascii=False)
+        except Exception:
+            pass
         log(u"动态海图底图 -> " + out_png)
     finally:
         for l in hidden:

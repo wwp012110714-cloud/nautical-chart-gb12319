@@ -356,7 +356,17 @@ DEMO_FEATURES = [
 
 
 def build_demo_features(grid, seamark_feats):
-    """演示要素 + 坐标修正: 水域要素自动吸附到最近水面网格。"""
+    """演示要素 + 坐标修正: 水域要素自动吸附到最近水面网格。
+    只保留落在当前图幅内的演示要素(换图幅后自动清空岱山演示要素)。"""
+    if not config.DEMO_FEATURES_ENABLED:
+        print("  演示要素: 按任务书不启用(使用公开数据)")
+        return []
+    b = config.BBOX
+
+    def in_bbox(coords):
+        return (b["lon_min"] <= coords[0] <= b["lon_max"]
+                and b["lat_min"] <= coords[1] <= b["lat_max"])
+
     elev_map = {(round(p[0], 3), round(p[1], 3)): p[2] for p in grid["points"]}
 
     def nearest_water(lon, lat):
@@ -379,7 +389,14 @@ def build_demo_features(grid, seamark_feats):
 
     out = []
     va = next((f for f in seamark_feats if f["type"] == "virtual_aton"), None)
+    skipped = 0
     for f in DEMO_FEATURES:
+        c = f["geom"].get("coords")
+        if c:
+            rep = c if f["geom"]["kind"] == "point" else c[0]
+            if not in_bbox(rep):
+                skipped += 1
+                continue
         g = json.loads(json.dumps(f))          # deep copy
         if g["type"] == "wreck_dangerous" and g["geom"]["coords"] is None:
             if va:
@@ -409,6 +426,8 @@ def build_demo_features(grid, seamark_feats):
         else:
             loc = f"[{g['geom']['kind']} x{len(g['geom']['coords'])}]"
         print(f"  {g['id']:<16} {g['type']:<20} {loc}")
+    if skipped:
+        print(f"  (图幅外演示要素已剔除: {skipped} 个)")
     return out
 
 
@@ -429,7 +448,11 @@ def main():
     print(f"  水深点 {len(soundings)}")
 
     print("[build] 等深线 ...")
-    contours = build_contours(grid, [5, 10, 20, 30, 50])
+    levels = [5, 10, 20, 30, 50]
+    safety = config.CHART["safety_depth_m"]
+    if safety not in levels:            # 安全水深必须有自己的等深线(质检 G12)
+        levels = sorted(levels + [safety])
+    contours = build_contours(grid, levels)
     print(f"  等深线层 {len(contours)}")
 
     print("[build] 航标映射 ...")

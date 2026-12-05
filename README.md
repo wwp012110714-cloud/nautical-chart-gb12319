@@ -9,10 +9,19 @@
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install numpy pillow matplotlib
-.venv/bin/python pipeline/run_all.py          # 一键全流程（首跑自动抓公开数据）
-.venv/bin/python pipeline/run_all.py --fetch  # 强制刷新数据
+.venv/bin/pip install numpy pillow matplotlib geopandas
+
+# 第一步: 制图任务书(先问清楚画哪里、什么要求, 再动手画)
+.venv/bin/python pipeline/new_chart.py --place "舟山 沈家门" --run
+#   或交互式问答: python pipeline/new_chart.py
+
+# 之后重跑/换数据:
+.venv/bin/python pipeline/run_all.py          # 按任务书一键出图
+.venv/bin/python pipeline/run_all.py --fetch  # 强制刷新公开数据
 ```
+
+> 没有任务书时 `run_all.py` 使用演示默认图幅（岱山，仅用于体验流程），
+> 并打印提示。**工作流不会在你没说清"画哪里、什么要求"之前自作主张出图。**
 
 产出在 `output/`：
 

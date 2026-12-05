@@ -460,6 +460,8 @@ def render(model, out_prefix):
 if __name__ == "__main__":
     register_font()
     model = load_model()
-    outs = render(model, "海图_GB12319_演示图")
+    name = ("海图_GB12319_演示图" if config.BRIEF is None
+            else "海图_" + config.CHART["chart_no"])
+    outs = render(model, name)
     for p in outs:
         print("saved:", p)

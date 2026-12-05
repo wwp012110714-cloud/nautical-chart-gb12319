@@ -20,6 +20,11 @@
 
 | 技能 | 来源 / 安装量 | 可信度 | 在工作流中的位置 |
 |---|---|---|---|
+| **to-spec** | mattpocock / 88.8万 | ★★★★★ | 阶段⓪ 任务书：把对话合成为结构化制图规格（任务书字段设计） |
+| **to-questionnaire** | mattpocock / 64.7万 | ★★★★★ | 阶段⓪ 任务书：需求模糊时把"说不清的"变成结构化问卷（任务书五问的设计方法） |
+
+| 技能 | 来源 / 安装量 | 可信度 | 在工作流中的位置 |
+|---|---|---|---|
 | **maplibre-cartography** | maplibre 官方 org / 798 | ★★★★★ 官方 | 阶段⑥ 网页海图：注记光晕规范（浅底图深字+白半透光晕）、图层顺序（底→陆→线→点→注记）、可读性检查 |
 | **quality-gates** | hedera-dev / 700 | ★★★★ 高安装量 | 阶段④ 质检：分阶段质量门思想（FAIL 清零、WARN 复核）、检查脚本化 |
 | **geopandas** | davila7/claude-code-templates / 412 | ★★★★ | 阶段② 要素构建：空间处理模式（拓扑、投影、叠加）作设计参考（实现用纯标准库，零依赖） |
@@ -35,6 +40,17 @@ npx skills add curiositech/some_claude_skills@geospatial-data-pipeline -y
 安装位置：`.agents/skills/`（项目级），`skills-lock.json` 已锁定版本哈希。
 
 ## 3. 候选清单（未安装，按需取用）
+
+| 技能 | 安装量 | 点评 | 何时值得装 |
+|---|---|---|---|
+| dotnet/skills@collect-user-input | 4.9K | 微软官方，输入收集 | 需要表单式收集时（当前任务书问答已覆盖） |
+| awslabs/...@amazon-location-service | 86/47 | 需 AWS 账号 | 已用 AWS 时替代自研地理编码 |
+| lu1sdv/skillsmd@photon-geocoder | 6 | **量过低慎用** | 仅参考 |
+| gnosis23/baidumap-skill@baidu-map-cli | 2 | 需百度密钥；国内地名强 | 国内地名编码不准时补充 |
+
+> **地理编码（地名→图幅）经评估后自研**：候选技能全部 <100 安装或依赖付费账号，
+> 按验证规则不装；`pipeline/new_chart.py` 内置 Nominatim + Photon 双源免费实现，
+> 中外地名均可（实测"舟山 沈家门"直接命中）。
 
 | 技能 | 安装量 | 点评 | 何时值得装 |
 |---|---|---|---|

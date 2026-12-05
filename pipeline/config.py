@@ -17,6 +17,15 @@ FONT_PATH = os.path.join(ROOT, ".fonts", "NotoSansSC-Regular.otf")
 for d in (DATA_DIR, CACHE_DIR, OUTPUT_DIR):
     os.makedirs(d, exist_ok=True)
 
+# ---------- 阶段⓪ 制图任务书(data/brief.json) ----------
+# 存在则覆盖下方默认图幅/图名/比例尺/安全水深 —— 先跑 new_chart.py 再出图
+BRIEF = None
+_brief_path = os.path.join(DATA_DIR, "brief.json")
+if os.path.exists(_brief_path):
+    import json as _json
+    with open(_brief_path, encoding="utf-8") as _f:
+        BRIEF = _json.load(_f)
+
 # ---------- 图幅范围 (演示图幅: 舟山岱山海域 长涂港附近) ----------
 # 注意: 海域真实, 水深/岸线为公开数据; 碍航物/航标为演示要素(模拟航保通告解析结果)
 BBOX = {
@@ -55,6 +64,17 @@ TIDES = [
     ("平均海面", "2.5 m"),
     ("理论最低潮面", "0.0 m (深度基准)"),
 ]
+
+# 任务书覆盖(没有任务书则用上方演示默认值: 岱山长涂港演示图幅)
+DEMO_FEATURES_ENABLED = True
+if BRIEF:
+    BBOX.update(BRIEF.get("bbox", {}))
+    for _k in ("title", "chart_no", "scale_denom", "safety_depth_m", "edition"):
+        if BRIEF.get(_k) is not None:
+            CHART[_k] = BRIEF[_k]
+    DEMO_FEATURES_ENABLED = bool(BRIEF.get("include_demo_features", False))
+    if BRIEF.get("place"):
+        CHART["title"] = BRIEF.get("title") or (BRIEF["place"] + "及附近水域")
 
 # ---------- GB 12319-2022 图式视觉规范 ----------
 STYLE = {

@@ -36,6 +36,20 @@ OPTIONAL = {"arcgis_render.py"}   # 环境缺失时跳过(exit 2), 失败仅告�
 def main():
     extra = ["--fetch"] if "--fetch" in sys.argv else []
     t0 = time.time()
+    # 阶段⓪ 制图任务书状态
+    try:
+        sys.path.insert(0, HERE)
+        import config
+        if config.BRIEF:
+            b = config.BRIEF
+            print(f"\n[阶段⓪ 任务书] {b.get('place', b.get('title'))} | "
+                  f"{b.get('chart_type', '')} | 1:{b.get('scale_denom', '')} | "
+                  f"安全水深 {b.get('safety_depth_m')}m | {b.get('created_at', '')}")
+        else:
+            print("\n[阶段⓪ 任务书] 未发现 data/brief.json, 使用演示默认图幅(岱山)。")
+            print("  绘制新图请先: python pipeline/new_chart.py  (先问清楚, 再动手画)")
+    except Exception:
+        pass
     for name, script, args in STAGES:
         if script == "fetch_public_data.py":
             args = extra

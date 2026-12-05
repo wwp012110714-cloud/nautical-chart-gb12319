@@ -889,9 +889,19 @@ def main():
             .replace("__LATMAX__", str(b["lat_max"]))
             .replace("__ICONS__", json.dumps(icons))
             .replace("__DATA__", json.dumps(data, ensure_ascii=False)))
-    # —— ArcMap 成图底图(阶段⑦产出): 存在则启用"底图模式" ——
+    # —— ArcMap 成图底图(阶段⑦产出): 存在且图幅一致才启用"底图模式" ——
     base_png = os.path.join(config.OUTPUT_DIR, "arcgis", "ArcMap底图.png")
+    base_ok = False
     if os.path.exists(base_png):
+        meta_p = base_png + ".meta.json"
+        try:
+            meta = json.load(open(meta_p, encoding="utf-8"))
+            base_ok = meta.get("bbox") == config.BBOX
+            if not base_ok:
+                print("[webmap] 底图与当前图幅不符, 回退矢量模式")
+        except Exception:  # noqa: BLE001
+            print("[webmap] 底图缺元数据(无法验图幅), 回退矢量模式")
+    if base_ok:
         base_b64 = base64.b64encode(open(base_png, "rb").read()).decode()
         base_img = "data:image/png;base64," + base_b64
         if os.path.exists(base_png + ".preview"):

@@ -56,10 +56,22 @@ def _http_get(url, timeout=45, retries=3):
 
 
 # ---------------------------------------------------------------- GEBCO
+def _cache_valid(path):
+    """缓存有效 = 存在 且 图幅与当前配置一致(换图幅自动失效)。"""
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("bbox") == config.BBOX
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def fetch_gebco_grid(force=False):
     """对图幅范围按 STEP 网格采样 GEBCO 水深(米, 负值为水深)。"""
     cache = os.path.join(config.CACHE_DIR, "gebco_grid.json")
-    if os.path.exists(cache) and not force:
+    if not force and _cache_valid(cache):
         print("[GEBCO] 使用缓存", cache)
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
@@ -121,7 +133,7 @@ def _overpass_query(ql, mirrors=None):
 def fetch_osm_coast(force=False):
     """海岸线(线) + 岛屿/陆地面。NaturalEarth 兜底由 build_features 处理。"""
     cache = os.path.join(config.CACHE_DIR, "osm_coast.json")
-    if os.path.exists(cache) and not force:
+    if not force and _cache_valid(cache):
         print("[OSM] 使用缓存", cache)
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
@@ -157,7 +169,7 @@ out geom;
 def fetch_seamarks(force=False):
     """OpenSeaMap 航标(seamark:* 标签)。覆盖不到时返回空列表, 属正常情况。"""
     cache = os.path.join(config.CACHE_DIR, "osm_seamarks.json")
-    if os.path.exists(cache) and not force:
+    if not force and _cache_valid(cache):
         print("[OpenSeaMap] 使用缓存", cache)
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
@@ -178,7 +190,12 @@ out geom;
         js = _overpass_query(ql)
         elements = js.get("elements", [])
     except Exception as e:  # noqa: BLE001
-        print(f"[OpenSeaMap] 不可用({e}), 以演示要素补充")
+        print(f"[OpenSeaMap] 查询失败({e})")
+        if _cache_valid(cache):
+            print("[OpenSeaMap] 使用上次有效缓存(同图幅)")
+            with open(cache, encoding="utf-8") as f:
+                return json.load(f)
+        print("[OpenSeaMap] 以演示要素补充")
         elements = []
     out = {
         "source": "OpenSeaMap via Overpass",

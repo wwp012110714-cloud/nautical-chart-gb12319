@@ -303,7 +303,7 @@ def main():
     json.dump(advice, open(ap, "w", encoding="utf-8"), ensure_ascii=False,
               indent=2)
     print(f"[arcgis] 数据包就绪 -> {OUT_DIR}")
-    print("  下一步: 在 ArcGIS Pro 的 Python 中运行 arcgis/make_chart_arcpy.py")
+    print("  下一步: 在 ArcGIS Pro 的 Python 中运行 arcgis/make_chart_arcmap.py")
 
 
 if __name__ == "__main__":
