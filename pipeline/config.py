@@ -90,6 +90,23 @@ BOTTOM_ADJECTIVES = {
     "sf": "硬", "h": "坚硬", "gl": "砾状",
 }
 
+# ---------- ArcGIS 联动(阶段⑧) ----------
+ARCGIS = {
+    "enabled": True,
+    # ArcGIS Desktop(ArcMap) 的 Python, 留空自动探测常见安装路径;
+    # 也可写环境变量 ARCGIS_PYTHON 指定, 例如:
+    #   C:\Python27\ArcGIS10.8\python.exe
+    "desktop_python": "",
+    # ArcGIS Pro 的 Python(备用), 例如:
+    #   C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe
+    "pro_python": "",
+    # 图廓整饰模板 MXD(ArcMap 一键出图需要, 做法见 docs/06 §5); 留空则取
+    # arcgis/海图模板.mxd
+    "template_mxd": "",
+    "export_pdf": True,
+    "export_tiff": True,
+}
+
 # ---------- 公开数据源 ----------
 DATA_SOURCES = {
     "bathymetry": {

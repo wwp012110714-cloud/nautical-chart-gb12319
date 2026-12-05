@@ -28,7 +28,36 @@
 > ⚠ ArcMap 读不了 GeoPackage（那是 Pro/QGIS 的格式）——**ArcMap 用 `shp/`**，
 > 数据包里同时给了 gpkg 是为了兼容 Pro/QGIS。
 
-## 2. 在 ArcGIS 里直接智能制图（工具箱方式，推荐）
+## 2. 全自动模式（ArcGIS 成图已内嵌为工作流阶段⑧）
+
+`run_all.py` 现在是**八阶段流水线**，ArcGIS 智能制图是其中一环：
+
+```
+① 公开数据 → ② 要素建模 → ③ GB12319渲染 → ④ 质检 → ⑤ GeoJSON
+→ ⑥ 动态海图 → ⑦ ArcGIS数据包 → ⑧ ArcGIS智能制图(自动调度 ArcMap/Pro)
+```
+
+```bash
+.venv/bin/python pipeline/run_all.py      # 一键跑到底(含 ArcGIS 成图)
+```
+
+阶段⑧的自动化逻辑（`pipeline/arcgis_render.py`）：
+1. **发现 ArcGIS 环境**：ArcGIS Desktop 的 Python（如 `C:\Python27\ArcGIS10.8\python.exe`，
+   可用 `config.ARCGIS` 或环境变量 `ARCGIS_PYTHON` 指定）→ 优先；找不到则试 Pro 的 Python
+2. **后台调用 arcpy 成图**：数据包 + 制图决策书 → 符号化/标注/图廓 → PDF/TIFF/mxd
+3. **优雅降级**：无 ArcGIS 的机器自动跳过（exit 2），其余产出不受影响；
+   缺图廓模板时给出一次性制作指引后跳过
+
+自动化需要的两个"一次性配置"（10 分钟，之后永久自动）：
+| 一次性配置 | 为什么 | 做法 |
+|---|---|---|
+| 图廓模板 MXD | ArcMap 的 arcpy 不能凭空创建版式元素 | `config.ARCGIS.template_mxd` 指向按 §5 制作的模板 |
+| 符号 .lyr 模板 | arcpy 不能凭空创建图片符号 | §3：配好符号另存 `output/arcgis/lyr/` |
+
+> 只想单独跑这一阶段：`python pipeline/arcgis_render.py`。
+> 只想手动在 ArcGIS 里点：用工具箱（§2b）。
+
+## 2b. 工具箱方式（在 ArcGIS 里手动双击）
 
 **制图本身就发生在 ArcGIS 里**——工作流只负责"喂数据和决策"，出图由 ArcMap 完成。
 

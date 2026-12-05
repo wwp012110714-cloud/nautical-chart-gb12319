@@ -29,6 +29,7 @@ python pipeline/run_all.py          # 一键全流程; --fetch 强制重抓数�
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
 | ⑥ 动态海图 | `make_webmap.py` | features.json | webmap.html(夜航舰桥 UI, 灯质闪烁/潮汐分析, 单文件) | 无头浏览器截图验证 |
 | ⑦ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
+| ⑧ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/mxd(自动调度 ArcMap; 无 ArcGIS 环境则跳过) | 优雅降级 |
 
 ## GB 12319-2022 强制规则(改图前必读)
 

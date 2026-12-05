@@ -19,6 +19,7 @@ from __future__ import print_function
 import io
 import json
 import os
+import sys
 
 import arcpy
 import arcpy.mapping as mapping
@@ -240,7 +241,30 @@ def run(root=None, template_mxd=None, export_pdf=True, export_tiff=True,
 
 
 def main():
-    run()
+    """命令行入口(供工作流阶段⑧调度):
+    python make_chart_arcmap.py [ROOT] [--template xx.mxd] [--no-pdf] [--no-tif]
+    """
+    args = sys.argv[1:]
+    root, tpl = None, None
+    pdf, tif = True, True
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--template" and i + 1 < len(args):
+            tpl = args[i + 1]
+            i += 2
+        elif a == "--no-pdf":
+            pdf = False
+            i += 1
+        elif a == "--no-tif":
+            tif = False
+            i += 1
+        elif not a.startswith("-"):
+            root = a
+            i += 1
+        else:
+            i += 1
+    run(root=root, template_mxd=tpl, export_pdf=pdf, export_tiff=tif)
 
 
 if __name__ == "__main__":

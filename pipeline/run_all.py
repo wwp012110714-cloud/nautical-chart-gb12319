@@ -28,7 +28,9 @@ STAGES = [
     ("⑤ GeoJSON 导出", "export_geojson.py", []),
     ("⑥ 动态海图", "make_webmap.py", []),
     ("⑦ ArcGIS 数据包", "arcgis_bridge.py", []),
+    ("⑧ ArcGIS 智能制图", "arcgis_render.py", []),   # 可选阶段
 ]
+OPTIONAL = {"arcgis_render.py"}   # 环境缺失时跳过(exit 2), 失败仅告警
 
 
 def main():
@@ -39,7 +41,13 @@ def main():
             args = extra
         print(f"\n{'=' * 56}\n  {name}  ({script})\n{'=' * 56}")
         r = subprocess.run([PY, os.path.join(HERE, script)] + args)
+        if r.returncode == 2 and script in OPTIONAL:
+            print(f"[run_all] 阶段跳过(环境缺失): {name}")
+            continue
         if r.returncode != 0:
+            if script in OPTIONAL:
+                print(f"[run_all] ⚠ 可选阶段失败(其余产出不受影响): {name}")
+                continue
             print(f"[run_all] 阶段失败: {name}, 中止")
             sys.exit(1)
     print(f"\n{'=' * 56}\n  全流程完成, 用时 {time.time() - t0:.1f}s")
