@@ -13,7 +13,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 CACHE_DIR = os.path.join(DATA_DIR, "cache")
 OUTPUT_DIR = os.path.join(ROOT, "output")
-FONT_PATH = os.path.join(ROOT, ".fonts", "NotoSansSC-Regular.otf")
+# 字体解析: 本地完整字体优先(生僻字), 否则用仓库内置子集字体(GB2312 全集,
+# 开箱即用, 中文注记不会变方块)
+_FONT_CANDIDATES = [
+    os.environ.get("CHART_FONT", ""),
+    os.path.join(ROOT, ".fonts", "NotoSansSC-Regular.otf"),
+    os.path.join(ROOT, "assets", "fonts", "NotoSansCJKsc-Chart.otf"),
+]
+FONT_PATH = next((p for p in _FONT_CANDIDATES if p and os.path.exists(p)), "")
 for d in (DATA_DIR, CACHE_DIR, OUTPUT_DIR):
     os.makedirs(d, exist_ok=True)
 

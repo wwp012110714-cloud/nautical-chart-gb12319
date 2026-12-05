@@ -10,6 +10,7 @@
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install numpy pillow matplotlib geopandas
+# 中文字体已内置(assets/fonts/), 无需额外下载, 中文注记开箱正常
 
 # 第一步: 制图任务书(先问清楚画哪里、什么要求, 再动手画)
 .venv/bin/python pipeline/new_chart.py --place "舟山 沈家门" --run
@@ -35,7 +36,7 @@ python3 -m venv .venv
 ## 目录结构
 
 ```
-pipeline/            七阶段流水线
+pipeline/            任务书+八阶段流水线
   config.py          图幅/图式/数据源配置（改这里换图幅）
   fetch_public_data.py  ① GEBCO/OSM/OpenSeaMap 获取(缓存+多镜像)
   build_features.py  ② 统一要素模型(岸线拓扑/水深/等深线/航标映射)
@@ -53,7 +54,7 @@ arcgis/              ArcGIS 生产端(智能制图直接在 ArcGIS 里发生)
   make_chart_pro.py     ArcGIS Pro 版(arcpy.mp, 备用)
   publish_agol.py       ArcGIS Online 发布(REST)
 data/                要素模型 + 数据缓存
-output/              全部产品
+output/              全部产物(可再生; 仓库仅跟踪样例图与 webmap.html 供下载)
 docs/                01 总体设计 / 02 GB12319 知识库 / 03 公开数据源
                      04 skill 集成清单 / 05 新手学习路径
 skills/              自研技能 nautical-chart-gb12319（Agent 工作流载体）

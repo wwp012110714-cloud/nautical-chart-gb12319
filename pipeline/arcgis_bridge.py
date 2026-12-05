@@ -297,6 +297,12 @@ def main():
     sym_files = write_symbols()
     print(f"  {len(sym_files)} 个 PNG")
 
+    lyr_dir = os.path.join(OUT_DIR, "lyr")
+    os.makedirs(lyr_dir, exist_ok=True)
+    lyr_readme = os.path.join(lyr_dir, "README.txt")
+    if not os.path.exists(lyr_readme):
+        with open(lyr_readme, "w", encoding="utf-8") as f:
+            f.write("此目录存放 ArcMap .lyr 符号模板(一次性配置, 见 docs/06 \u00a73)。\n")
     print("[arcgis] 生成智能制图决策书 ...")
     advice = build_advice(model, layers, sym_files)
     ap = os.path.join(OUT_DIR, "制图建议.json")
