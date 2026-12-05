@@ -57,6 +57,19 @@
 > 只想单独跑这一阶段：`python pipeline/arcgis_render.py`。
 > 只想手动在 ArcGIS 里点：用工具箱（§2b）。
 
+### 常见疑问：全自动是"调用本地 ArcMap"吗？
+
+**是，分两层：**
+1. **后台引擎**（真正干活的）：阶段⑧自动找到你本地 ArcGIS Desktop 的
+   Python（含注册表探测），直接调用 **ArcMap 的 arcpy** 完成符号化/标注/
+   整饰/导出——不需要你打开 ArcMap 界面，命令行一跑到底
+2. **自动打开界面**（看结果的）：成图成功后自动用本地 ArcMap 打开
+   `海图工程.mxd` 展示成品（`config.ARCGIS.open_after_done` 可关）
+
+找不到你的 ArcGIS？按优先级探测：`config.ARCGIS.desktop_python` 配置 →
+环境变量 `ARCGIS_PYTHON` → 注册表(ESRI/PythonCore) → 常见安装路径。
+都不是 → 看阶段⑧输出的提示，把 `python.exe` 路径填进配置即可。
+
 ## 2b. 工具箱方式（在 ArcGIS 里手动双击）
 
 **制图本身就发生在 ArcGIS 里**——工作流只负责"喂数据和决策"，出图由 ArcMap 完成。

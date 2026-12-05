@@ -105,6 +105,8 @@ ARCGIS = {
     "template_mxd": "",
     "export_pdf": True,
     "export_tiff": True,
+    # 成图后自动打开本地 ArcMap 展示成品 .mxd(关联程序打开)
+    "open_after_done": True,
 }
 
 # ---------- 公开数据源 ----------

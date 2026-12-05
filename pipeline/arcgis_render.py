@@ -29,10 +29,44 @@ ROOT = config.ROOT
 ARC_DIR = os.path.join(ROOT, "arcgis")
 
 
+def _registry_python_candidates():
+    """从 Windows 注册表找 Python 2.7(ESRI 注册)与 ArcGIS Desktop 安装目录。"""
+    out = []
+    if os.name != "nt":
+        return out
+    try:
+        import winreg
+        for hive in (winreg.HKEY_LOCAL_MACHINE,):
+            for sub in (r"SOFTWARE\Python\PythonCore\2.7\InstallPath",
+                        r"SOFTWARE\Wow6432Node\Python\PythonCore\2.7\InstallPath"):
+                try:
+                    key = winreg.OpenKey(hive, sub)
+                    val, _ = winreg.QueryValueEx(key, "")
+                    out.append(os.path.join(val, "python.exe"))
+                except Exception:
+                    pass
+            for sub in (r"SOFTWARE\ESRI\Desktop10.8",
+                        r"SOFTWARE\ESRI\Desktop10.7",
+                        r"SOFTWARE\ESRI\Desktop10.6",
+                        r"SOFTWARE\Wow6432Node\ESRI\Desktop10.8",
+                        r"SOFTWARE\Wow6432Node\ESRI\Desktop10.6"):
+                try:
+                    key = winreg.OpenKey(hive, sub)
+                    val, _ = winreg.QueryValueEx(key, "InstallDir")
+                    out += glob.glob(os.path.join(val, "..", "..",
+                                                  "Python27*", "python.exe"))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return out
+
+
 def _find_desktop_python():
     """寻找 ArcGIS Desktop(ArcMap) 的 Python 2.7。"""
     cands = [config.ARCGIS.get("desktop_python", ""),
              os.environ.get("ARCGIS_PYTHON", "")]
+    cands += _registry_python_candidates()
     for base in (r"C:\Python27", r"C:\Program Files (x86)\ArcGIS",
                  r"C:\Program Files\ArcGIS"):
         cands += glob.glob(os.path.join(base, "*", "python.exe"))
@@ -52,6 +86,22 @@ def _find_pro_python():
         if c and os.path.exists(c):
             return c
     return None
+
+
+def _maybe_open(path):
+    """成图后自动打开本地 ArcMap/Pro 展示成品(关联程序打开)。"""
+    if not config.ARCGIS.get("open_after_done", True):
+        return
+    if not os.path.exists(path):
+        return
+    print("[ArcGIS] 自动打开本地 ArcMap 查看成品: " + path)
+    try:
+        if os.name == "nt":
+            os.startfile(path)              # 由 .mxd/.aprx 关联程序打开
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception as e:  # noqa: BLE001
+        print("  打开失败(可手动打开): " + str(e))
 
 
 def _run(cmd, cwd):
@@ -89,17 +139,23 @@ def main():
             print("  ArcMap 的 arcpy 不能凭空创建版式元素, 需一次性制作模板:")
             print("  见 docs/06-ArcGIS联动指南.md §5; 本阶段跳过")
             return 2
-        print("[ArcGIS] 使用 ArcMap Python: " + dpy)
+        print("[ArcGIS] 调用本地 ArcMap 引擎(arcpy, 后台): " + dpy)
         script = os.path.join(ARC_DIR, "make_chart_arcmap.py")
         rc = _run([dpy, script, ROOT, "--template", tpl] + flags, ARC_DIR)
+        if rc == 0:
+            _maybe_open(os.path.join(config.OUTPUT_DIR, "arcgis",
+                                     u"海图工程.mxd"))
         return 0 if rc == 0 else 1
 
     # —— 路线B: ArcGIS Pro(备用) ——
     ppy = _find_pro_python()
     if ppy:
-        print("[ArcGIS] 使用 ArcGIS Pro Python: " + ppy)
+        print("[ArcGIS] 调用本地 ArcGIS Pro 引擎(arcpy, 后台): " + ppy)
         script = os.path.join(ARC_DIR, "make_chart_pro.py")
         rc = _run([ppy, script, ROOT] + flags, ARC_DIR)
+        if rc == 0:
+            _maybe_open(os.path.join(config.OUTPUT_DIR, "arcgis",
+                                     u"海图工程Pro.aprx"))
         return 0 if rc == 0 else 1
 
     print("[ArcGIS] 未发现 ArcGIS 环境(Desktop/Pro), 本阶段跳过")
