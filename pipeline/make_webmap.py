@@ -2,7 +2,8 @@
 """
 工作流阶段⑥: 交互式网页海图 (MapLibre GL JS) v2
 ============================================
-输出: output/webmap.html —— 单文件电子海图(依赖 output/assets/ 自托管资源)
+输出: output/webmap.html —— 完全自包含的单文件电子海图
+      (MapLibre 库/样式/字形/数据/符号全部内嵌, file:// 双击即可打开, 无需服务器)
 
 v2 改进(针对"纯色圆点、没有海图"问题):
   1. 深度分层设色 —— 与静态图一致的蓝色分层(网格等值面多边形)
@@ -254,8 +255,8 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__ · 交互式海图</title>
-<script src="assets/maplibre-gl.js"></script>
-<link href="assets/maplibre-gl.css" rel="stylesheet">
+<script>__ML_JS__</script>
+<style>__ML_CSS__</style>
 <style>
   html,body{margin:0;height:100%;font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif}
   #map{position:absolute;inset:0}
@@ -296,8 +297,23 @@ HTML = r"""<!DOCTYPE html>
 <script>
 const DATA = __DATA__;
 const ICONS = __ICONS__;
+const GLYPH_DATA = __GLYPHS__;
+// 字形内嵌: 把 assets/glyphs/... 的请求改写为 data: URL(单文件离线可用)
+function glyphReplacer(url, resourceType) {
+  if (resourceType === 'Glyphs') {
+    const m = url.match(/glyphs\/(.+?)\/(\d+-\d+)\.pbf/);
+    if (m) {
+      const key = decodeURIComponent(m[1]) + '/' + m[2] + '.pbf';
+      if (GLYPH_DATA[key]) {
+        return { url: 'data:application/x-protobuf;base64,' + GLYPH_DATA[key] };
+      }
+    }
+  }
+  return { url: url };
+}
 const map = new maplibregl.Map({
   container: 'map',
+  transformRequest: glyphReplacer,
   localIdeographFontFamily: '"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif',
   style: {
     version: 8,
@@ -399,7 +415,24 @@ def main():
     data = build_layers(model)
     icons = render_icons()
     b, ch = config.BBOX, config.CHART
+
+    # —— 单文件化: 内嵌 maplibre 库/样式/字形, file:// 双击即可打开 ——
+    assets = os.path.join(config.OUTPUT_DIR, "assets")
+    ml_js = open(os.path.join(assets, "maplibre-gl.js"), encoding="utf-8").read()
+    ml_js = ml_js.replace("</script", "<\\/script")      # 防御性转义
+    ml_css = open(os.path.join(assets, "maplibre-gl.css"), encoding="utf-8").read()
+    ml_css = ml_css.replace("</style", "<\\/style")
+    glyphs = {}
+    gdir = os.path.join(assets, "glyphs", "Open Sans Regular")
+    for fname in sorted(os.listdir(gdir)):
+        if fname.endswith(".pbf"):
+            glyphs[f"Open Sans Regular/{fname}"] = base64.b64encode(
+                open(os.path.join(gdir, fname), "rb").read()).decode()
+
     html = (HTML
+            .replace("__ML_JS__", ml_js)
+            .replace("__ML_CSS__", ml_css)
+            .replace("__GLYPHS__", json.dumps(glyphs))
             .replace("__TITLE__", ch["title"])
             .replace("__CHARTNO__", ch["chart_no"])
             .replace("__SCALE__", f"{ch['scale_denom']:,}")
