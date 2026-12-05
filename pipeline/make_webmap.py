@@ -52,8 +52,13 @@ def tint_features(grid):
     feats = []
     for bi in range(1, 6):
         segs = cs.allsegs[bi]
-        kinds_arr = cs.allkinds[bi]
+        kinds_arr = cs.allkinds[bi] or [None] * len(segs)
         for seg, kinds in zip(segs, kinds_arr):
+            if len(seg) == 0:
+                continue
+            if kinds is None:          # 新版 matplotlib 个别段不给 codes
+                kinds = [Path.LINETO] * len(seg)
+                kinds[0] = Path.MOVETO
             rings, cur = [], []
             for (x, y), k in zip(seg, kinds):
                 if k == Path.MOVETO and cur:
@@ -198,6 +203,8 @@ TYPE_NAMES = {
     "wreck_known_depth": "沉船(已知深度)", "wreck_superstructure": "沉船(干出)",
     "lighthouse": "灯塔", "beacon": "灯桩", "buoy_lateral": "侧面标",
     "beacon_special": "专用标", "virtual_aton": "AIS虚拟航标",
+    "anchorage": "锚地", "pipeline": "海底管线", "restricted_area": "禁锚区",
+    "shoal": "浅滩", "deep_channel": "深水航道", "separation_zone": "分隔线",
 }
 
 
@@ -212,7 +219,7 @@ def _sanitize(txt):
 
 
 def build_layers(model):
-    feats = model["aids"] + model["demo"]
+    feats = model["aids"] + model.get("derived", []) + model["demo"]
 
     def gj(features):
         return {"type": "FeatureCollection", "features": features}
@@ -276,9 +283,10 @@ def build_layers(model):
         elif t in ("lighthouse", "beacon", "buoy_lateral", "beacon_special",
                    "virtual_aton"):
             aids.append(ft)
-        elif t in ("pipeline", "dredged_channel", "separation_zone"):
+        elif t in ("pipeline", "dredged_channel", "separation_zone",
+                   "deep_channel"):
             lines.append(ft)
-        elif t in ("wind_farm", "restricted_area", "anchorage"):
+        elif t in ("wind_farm", "restricted_area", "anchorage", "shoal"):
             areas.append(ft)
 
     # 锚地锚符号 + 风机阵列(线/面要素的示意点)

@@ -63,7 +63,7 @@ def collect_layers(model):
     keys = ("hazards", "aids", "notes", "lines", "areas")
     rows = {k: [] for k in keys}
     geoms = {k: [] for k in keys}
-    for f in model["aids"] + model["demo"]:
+    for f in model["aids"] + model.get("derived", []) + model["demo"]:
         t = f["type"]
         g = f["geom"]
         if t in ("rock_exposed", "rock_drying", "rock_awash", "rock_covered",
@@ -75,10 +75,17 @@ def collect_layers(model):
         elif t in ("bottom_sample", "height_point"):
             key = "notes"
         elif t in ("pipeline", "dredged_channel", "separation_zone",
-                   "anchorage"):
+                   "anchorage", "deep_channel"):
             key = "lines"
         else:
             key = "areas"
+        # shapefile 图层几何类型必须单一: 以实际几何为准兜底归类
+        if g["kind"] == "line":
+            key = "lines"
+        elif g["kind"] == "polygon":
+            key = "areas"
+        elif key not in ("hazards", "aids", "notes"):
+            key = "notes"          # 未分类点要素
         row = {"gb_type": t, "gb_class": f.get("source", ""), "layer": key}
         row.update(flat_attrs(f.get("attrs", {})))
         if g["kind"] == "point":
@@ -124,6 +131,37 @@ def collect_layers(model):
         corows.append({"kind": r["kind"], "gb_type": "coast_ring"})
         cogeoms.append(LineString(ring))
     out["coastline"] = gpd.GeoDataFrame(corows, geometry=cogeoms, crs=CRS)
+
+    # 基础面: 海域与陆地必须互补、互不重叠
+    # ------------------------------------------------------------------
+    # 早先两版是各自独立的整幅面(海域=外接矩形, 陆地=岸线环), 叠在一起时
+    # ArcMap 会把陆地压在海域下面, 图上只剩一片蓝。这里改成:
+    #   陆地 = 陆域环 - 内部水域环;  海域 = 图幅矩形 - 陆地
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    b = config.BBOX
+    pad = 0.02
+    rect = box(b["lon_min"] - pad, b["lat_min"] - pad,
+               b["lon_max"] + pad, b["lat_max"] + pad)
+
+    def _poly(ring):
+        p = Polygon(ring)
+        return p if p.is_valid else p.buffer(0)
+
+    land_polys = [_poly(r["ring"]) for r in model["rings"]
+                  if r["kind"] == "land" and len(r["ring"]) >= 4]
+    hole_polys = [_poly(r["ring"]) for r in model["rings"]
+                  if r["kind"] == "water" and len(r["ring"]) >= 4]
+    land = unary_union([p for p in land_polys if not p.is_empty])
+    if hole_polys:
+        land = land.difference(unary_union([p for p in hole_polys
+                                            if not p.is_empty]))
+    out["water"] = gpd.GeoDataFrame(
+        [{"gb_type": "water", "name": u"海域"}],
+        geometry=[rect.difference(land)], crs=CRS)
+    out["land"] = gpd.GeoDataFrame(
+        [{"gb_type": "land", "name": u"陆地"}], geometry=[land], crs=CRS)
     return out
 
 
@@ -167,6 +205,25 @@ def write_symbols():
     return sorted(os.listdir(SYM_DIR))
 
 
+def _page_size_hint():
+    """按 1:N 比例尺反算地图面尺寸, 给出能装下的最小纸面(含 250mm 整饰边)."""
+    import math
+    lat = (config.BBOX["lat_min"] + config.BBOX["lat_max"]) / 2.0
+    w_m = ((config.BBOX["lon_max"] - config.BBOX["lon_min"]) * 111320.0
+           * math.cos(math.radians(lat)))
+    h_m = ((config.BBOX["lat_max"] - config.BBOX["lat_min"]) * 110570.0)
+    sc = float(config.CHART["scale_denom"])
+    w_mm, h_mm = w_m / sc * 1000.0, h_m / sc * 1000.0
+    need_w, need_h = w_mm + 250.0, h_mm + 250.0
+    for name, (pw, ph) in (("A4", (297, 210)), ("A3", (420, 297)),
+                           ("A2", (594, 420)), ("A1", (841, 594)),
+                           ("A0", (1189, 841))):
+        if pw >= need_w and ph >= need_h:
+            return (f"{name} 横({pw}x{ph}mm) —— 地图面 {w_mm:.0f}x{h_mm:.0f}mm"
+                    f" @1:{int(sc):,}")
+    return (f"超出 A0: 需 {need_w:.0f}x{need_h:.0f}mm; 地图面 {w_mm:.0f}x{h_mm:.0f}mm")
+
+
 def build_advice(model, layers, sym_files):
     """智能制图决策书 —— 本工作流最核心的"智能"输出。"""
     qa_path = os.path.join(config.OUTPUT_DIR, "qa_report.json")
@@ -189,7 +246,8 @@ def build_advice(model, layers, sym_files):
             "障碍物与助航标志全部保留(航行安全优先, 不做取舍); "
             "水深点图上间距约 9.6mm, 达到详查密度, 不再抽稀; "
             "岸线不化简(0.5mm 限定指标以下的弯曲保留); "
-            "等深线取 5/10/20/30/50m, 5m 为安全等深线加粗"),
+            f"等深线取 5/10/20/30/50m, 安全等深线 "
+            f"{config.CHART['safety_depth_m']}m 加粗"),
         "layers": [
             {"name": "深度分层设色", "source": "web海图 tints(如需)",
              "draw_order": 1, "symbol": {"type": "raster_or_skip"}},
@@ -247,7 +305,7 @@ def build_advice(model, layers, sym_files):
             "conflict": "标注冲突优先级: 危险物 > 助航标志 > 水深 > 一般注记",
         },
         "layout": {
-            "page": "A3 横(420x297mm)",
+            "page": _page_size_hint(),
             "title_block": ["图名", "图号", "比例尺", "投影", "深度/高程基准面",
                             "磁差与年差", "潮信", "资料来源", "演示声明(红字)"],
             "elements": ["内图廓+1'分度带", "经纬网2'", "罗经花(罗经花.png)",

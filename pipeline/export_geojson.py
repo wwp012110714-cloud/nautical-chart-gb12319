@@ -37,6 +37,8 @@ GB_CLASS = {
     "pipeline":           ("GB/近海设施/海底管线", "PIPARE"),
     "dredged_channel":    ("GB/航道/疏浚航道", "DWRUTE"),
     "restricted_area":    ("GB/界限/禁锚区", "RESARE"),
+    "shoal":              ("GB/水文/浅滩范围(派生)", "SHOAL"),
+    "deep_channel":       ("GB/航道/深水航道中轴(派生)", "DWRUTE"),
     "bottom_sample":      ("GB/水文/底质", "SBDATA"),
     "height_point":       ("GB/陆地地貌/高程点", "SPCTRL"),
 }
@@ -68,7 +70,8 @@ def main():
                            encoding="utf-8"))
     ch = config.CHART
 
-    features = [feat(f) for f in model["aids"] + model["demo"]]
+    features = [feat(f) for f in model["aids"] + model.get("derived", [])
+                + model["demo"]]
     for c in model["contours"]:
         for path in c["paths"]:
             features.append({

@@ -212,7 +212,191 @@ def build_contours(grid, levels):
     return result
 
 
+# =============================================================== 派生图层
+# 用户重点关心的 深水航道 / 浅滩 / 禁锚区 在公开数据源里通常没有成图数据。
+# 这里的做法: 只从已有公开数据派生(GEBCO 网格 + OSM 管线), 每一项都标明
+# 来源与"派生/推断"字样, 绝不凭空编造坐标。
+def _grid_arrays(grid):
+    lats = sorted({p[0] for p in grid["points"]})
+    lons = sorted({p[1] for p in grid["points"]})
+    Z = np.full((len(lats), len(lons)), np.nan)
+    li = {v: i for i, v in enumerate(lats)}
+    lj = {v: i for i, v in enumerate(lons)}
+    for la, lo, el in grid["points"]:
+        Z[li[la], lj[lo]] = -el
+    return lats, lons, Z
+
+
+def _polygons_between(lats, lons, Z, lo, hi, min_area=1.5e-4, keep=8):
+    """水深落在 (lo, hi] 的水域 -> 多边形(按面积降序, 只留较大块)。"""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    mask = ((Z > lo) & (Z <= hi)).astype(float)
+    if not mask.any():
+        return []
+    X, Y = np.meshgrid(lons, lats)
+    fig, ax = plt.subplots()
+    cs = ax.contour(X, Y, mask, levels=[0.5])
+    plt.close(fig)
+    polys = []
+    for seg in cs.allsegs[0]:
+        if len(seg) < 4:
+            continue
+        ring = [[round(float(x), 5), round(float(y), 5)] for x, y in seg]
+        area = abs(sum(ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
+                       for i in range(len(ring) - 1))) / 2.0
+        if area >= min_area:
+            polys.append((area, ring))
+    polys.sort(key=lambda t: -t[0])
+    return [p[1] for p in polys[:keep]]
+
+
+def _deep_channel_axis(lats, lons, Z, min_depth=10.0, min_cells=2):
+    """逐经度取 >= min_depth 水域最宽一段的中线 -> 深水航道中轴(示意)。"""
+    pts = []
+    for j, lon in enumerate(lons):
+        col = list(Z[:, j]) + [np.nan]
+        best, run = None, []
+        for i, v in enumerate(col):
+            if not np.isnan(v) and v >= min_depth:
+                run.append(i)
+            else:
+                if len(run) >= min_cells and (best is None or len(run) > len(best)):
+                    best = run
+                run = []
+        if best:
+            lat = float(np.mean([lats[k] for k in best]))
+            pts.append([round(lon, 5), round(lat, 5)])
+    # 剔除孤立跳变(相邻采样点纬度跳 >4km, 多为网格噪声)
+    out = []
+    for p in pts:
+        if out and abs(p[1] - out[-1][1]) > 0.04:
+            continue
+        out.append(p)
+    return out if len(out) >= 3 else []
+
+
+def _line_buffer_ring(coords, radius_m=500.0):
+    """线要素两侧缓冲(局地平面近似), 返回闭合环。"""
+    from shapely.geometry import LineString
+
+    lat0 = sum(p[1] for p in coords) / len(coords)
+    kx = 111320.0 * math.cos(math.radians(lat0))
+    ky = 110540.0
+    xy = [((p[0] - coords[0][0]) * kx, (p[1] - coords[0][1]) * ky)
+          for p in coords]
+    g = LineString(xy).buffer(radius_m, quad_segs=8)
+    return [[round(coords[0][0] + x / kx, 5),
+             round(coords[0][1] + y / ky, 5)]
+            for x, y in g.exterior.coords]
+
+
+def _line_length_m(coords):
+    tot = 0.0
+    for a, b in zip(coords[:-1], coords[1:]):
+        dy = (b[1] - a[1]) * 110540.0
+        dx = (b[0] - a[0]) * 111320.0 * math.cos(math.radians(a[1]))
+        tot += math.hypot(dx, dy)
+    return tot
+
+
+def build_derived(grid, pipelines, land_rings=None):
+    """公开数据派生图层: 管线 + 管线禁锚区 + 浅滩 + 深水航道中轴。"""
+    out = []
+
+    # ---- 1. 越江/海底管线(真实 OSM) + 两侧 500m 禁锚区 ----
+    for e in pipelines.get("elements", []):
+        g = e.get("geometry") or []
+        if len(g) < 2:
+            continue
+        coords = [[round(p["lon"], 5), round(p["lat"], 5)] for p in g]
+        length = _line_length_m(coords)
+        if length < 200:            # 端头线段不单独成图
+            continue
+        tags = e.get("tags", {})
+        name = (tags.get("name") or tags.get("name:zh")
+                or ("燃气管道" if tags.get("substance") == "gas" else "越江管线"))
+        out.append({
+            "id": f"osm-pipe-{e['id']}", "type": "pipeline",
+            "source": "OSM 越江/海底管线(公开数据)",
+            "geom": {"kind": "line", "coords": coords},
+            "attrs": {"name": name,
+                      "substance": tags.get("substance", ""),
+                      "length_km": round(length / 1000.0, 2)}})
+        if length >= 300 and tags.get("location") != "bridge":
+            out.append({
+                "id": f"osm-pipe-buffer-{e['id']}", "type": "restricted_area",
+                "source": "OSM 管线 + 两侧500m缓冲(派生)",
+                "geom": {"kind": "polygon",
+                         "coords": _line_buffer_ring(coords, 500.0)},
+                "attrs": {"name": "管线保护区",
+                          "note": "两侧各500m禁锚"}})
+
+    lats, lons, Z = _grid_arrays(grid)
+
+    # ---- 2. 浅滩: 水深 <=5m 的成片水域(与 5m 等深线一致) ----
+    # GEBCO 450m 粗差常把浅水块压到 OSM 陆域上, 这里用陆域多边形裁一刀。
+    from shapely.geometry import Polygon as _SPoly
+    from shapely.ops import unary_union as _un
+
+    land_geom = None
+    for r in (land_rings or []):
+        if r["kind"] != "land" or len(r["ring"]) < 4:
+            continue
+        try:
+            g = _SPoly(r["ring"]).buffer(0)
+        except Exception:  # noqa: BLE001
+            continue
+        land_geom = g if land_geom is None else _un([land_geom, g])
+
+    n_lab = 0
+    for ring in _polygons_between(lats, lons, Z, 0.0, 5.0):
+        pts = ring
+        if land_geom is not None:
+            try:
+                g = _SPoly(ring).buffer(0).difference(land_geom)
+                if g.is_empty:
+                    continue
+                if g.geom_type == "MultiPolygon":
+                    g = max(g.geoms, key=lambda p: p.area)
+                if g.area < 1.5e-4:
+                    continue
+                pts = [[round(x, 5), round(y, 5)] for x, y in g.exterior.coords]
+            except Exception:  # noqa: BLE001
+                pts = ring
+        out.append({
+            "id": f"gebbox-shoal-{n_lab}", "type": "shoal",
+            "source": "GEBCO 网格派生(<=5m)",
+            "geom": {"kind": "polygon", "coords": pts},
+            "attrs": {"name": "浅滩", "max_depth_m": 5,
+                      "label": n_lab < 2}})
+        n_lab += 1
+
+    # ---- 3. 深水航道中轴: >=10m 水域的中线(示意, 非实测航道轴线) ----
+    axis = _deep_channel_axis(lats, lons, Z, min_depth=10.0)
+    if axis:
+        out.append({
+            "id": "gebbox-deep-channel", "type": "deep_channel",
+            "source": "GEBCO 网格派生(>=10m 中轴, 示意)",
+            "geom": {"kind": "line", "coords": axis},
+            "attrs": {"name": "深水航道", "min_depth_m": 10}})
+    return out
+
+
 # =============================================================== 航标映射
+_CN_COLOUR = {"red": "红", "green": "绿", "white": "白", "yellow": "黄",
+              "blue": "蓝", "orange": "橙", "black": "黑"}
+
+
+def _cn_colour(v):
+    """OSM 灯色 -> GB 注记用中文。"""
+    if not v:
+        return ""
+    return "/".join(_CN_COLOUR.get(p.strip(), p) for p in str(v).split(";"))
+
+
 def map_seamarks(seamarks):
     """OpenSeaMap seamark:* -> GB 12319 要素。"""
     feats = []
@@ -274,6 +458,51 @@ def map_seamarks(seamarks):
             f["geom"] = {"kind": "line",
                          "coords": [[g["lon"], g["lat"]] for g in e["geometry"]]}
             f["attrs"] = {"name": "分道通航制分隔线"}
+        elif stype == "wreck":
+            cat = t.get("seamark:wreck:category", "")
+            depth = t.get("seamark:wreck:depth")
+            if cat in ("hull_showing", "superstructure"):
+                f["type"] = "wreck_superstructure"
+            elif depth:
+                f["type"] = "wreck_known_depth"
+            else:
+                f["type"] = "wreck_dangerous"
+            f["attrs"] = {"name": t.get("seamark:name") or "沉船",
+                          "depth": float(depth) if depth else None,
+                          "category": cat,
+                          "note": t.get("source", ""),
+                          "dangerous": True}
+        elif stype == "light_major":
+            f["type"] = "lighthouse"
+            f["attrs"] = {"name": t.get("name") or t.get("seamark:name") or "灯塔",
+                          "light_character": t.get("seamark:light:character"),
+                          "light_period": t.get("seamark:light:period"),
+                          "light_colour": _cn_colour(t.get("seamark:light:colour")),
+                          "height": t.get("seamark:light:height"),
+                          "range": t.get("seamark:light:range")}
+        elif stype == "light_minor":
+            f["type"] = "beacon"
+            f["attrs"] = {"name": t.get("name") or t.get("seamark:name") or "灯桩",
+                          "light_character": t.get("seamark:light:character"),
+                          "light_period": t.get("seamark:light:period"),
+                          "light_colour": _cn_colour(t.get("seamark:light:colour")),
+                          "height": t.get("seamark:light:height"),
+                          "range": t.get("seamark:light:range")}
+        elif stype == "buoy_special_purpose":
+            f["type"] = "beacon_special"
+            f["attrs"] = {"name": t.get("seamark:name") or "专用标",
+                          "note": "专用标(黄色浮标)",
+                          "colour": "黄",
+                          "light_character": t.get("seamark:light:character"),
+                          "light_colour": _cn_colour(
+                              t.get("seamark:light:colour") or "yellow"),
+                          "light_period": t.get("seamark:light:period"),
+                          "light_group": t.get("seamark:light:group")}
+        elif stype == "mooring":
+            # 系船浮筒不发光, 不作灯标出图(避免灯质注记缺项), 仅保留属性
+            f["type"] = "seamark_other"
+            f["attrs"] = {"name": t.get("seamark:name") or "系船浮筒",
+                          "note": "系船浮筒(不发光)"}
         else:
             f["type"] = "seamark_other"
             f["attrs"] = {"name": t.get("seamark:name", stype)}
@@ -436,6 +665,10 @@ def main():
     grid = load("gebco_grid.json")
     coast = load("osm_coast.json")
     seamarks = load("osm_seamarks.json")
+    try:
+        pipelines = load("osm_pipelines.json")
+    except Exception:  # noqa: BLE001
+        pipelines = {"elements": []}
 
     print("[build] 岸线拓扑重建 ...")
     rings = assemble_coastline(coast)
@@ -463,19 +696,26 @@ def main():
     demo = build_demo_features(grid, aids)
     print(f"  演示要素 {len(demo)}")
 
+    print("[build] 派生图层(管线禁锚/浅滩/深水航道) ...")
+    derived = build_derived(grid, pipelines, ring_info)
+    print(f"  派生要素 {len(derived)}")
+
     model = {
         "meta": {
             "bbox": config.BBOX,
             "chart": config.CHART,
             "sources": config.DATA_SOURCES,
             "built_at": grid.get("fetched_at"),
-            "note": "水深/岸线/6处航标为公开数据; 其余碍航物与航标为演示要素",
+            "note": ("水深/岸线/航标/管线为公开数据; 深水航道中轴、浅滩范围、"
+                     "管线禁锚区为公开数据派生(推断, 图面已注明); "
+                     "正式航海图须用海道测量实测数据"),
         },
         "rings": [{"kind": r["kind"], "ring": [[round(x, 5), round(y, 5)]
                    for x, y in r["ring"]]} for r in ring_info],
         "soundings": soundings,
         "contours": contours,
         "aids": aids,
+        "derived": derived,
         "demo": demo,
         "grid": {"lats": sorted({p[0] for p in grid["points"]}),
                  "lons": sorted({p[1] for p in grid["points"]}),

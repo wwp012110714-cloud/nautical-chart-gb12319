@@ -123,7 +123,7 @@ def render(model, out_prefix):
                           reliable=s["reliable"], special=s.get("special", False))
 
     # ---- 线/面状要素 ----
-    for f in model["aids"] + model["demo"]:
+    for f in model["aids"] + model.get("derived", []) + model["demo"]:
         t = f["type"]
         gm = f["geom"]
         at = f.get("attrs", {})
@@ -154,6 +154,17 @@ def render(model, out_prefix):
                         at.get("name", "锚地"),
                         fontsize=st.pt(1.15), color=gb.BLACK, fontfamily=st.font,
                         ha="center", va="top", zorder=22)
+            elif t == "deep_channel":
+                # 深水航道中轴(由 >=10m 水域派生, 示意性): 粗长虚线
+                ax.plot(xs, ys, color=gb.MAGENTA, lw=1.8,
+                        ls=(0, (8, 2.5, 1.5, 2.5)), zorder=16)
+                c = gm["coords"][len(gm["coords"]) // 2]
+                ax.text(c[0], merc_y(c[1]) + st.mm2deg(1.6),
+                        "深水航道(10m等深线内, 示意)",
+                        fontsize=st.pt(1.45), color=gb.MAGENTA,
+                        fontfamily=st.font, fontweight="bold",
+                        ha="center", va="bottom", zorder=23,
+                        bbox=dict(fc="white", ec="none", alpha=0.72, pad=0.4))
             elif t == "separation_zone":
                 ax.plot(xs, ys, color=gb.MAGENTA, lw=1.0, zorder=13)
                 c = gm["coords"][len(gm["coords"]) // 2]
@@ -184,6 +195,18 @@ def render(model, out_prefix):
                         fontsize=st.pt(1.2), color=gb.BLACK, fontfamily=st.font,
                         ha="center", va="center", zorder=22,
                         bbox=dict(fc="white", ec="none", alpha=0.6, pad=0.4))
+            elif t == "shoal":
+                ax.add_patch(Polygon(np.column_stack([xs, ys]), closed=True,
+                                     fc="none", ec="#7C9AB3", lw=0.35,
+                                     ls=(0, (1, 1.8)), hatch="..",
+                                     zorder=12))
+                if at.get("label"):
+                    cx, cy = xs.mean(), ys.mean()
+                    ax.text(cx, cy, "浅滩 <5m", fontsize=st.pt(1.15),
+                            color="#1F4E79", fontfamily=st.font,
+                            ha="center", va="center", zorder=22,
+                            bbox=dict(fc="white", ec="none", alpha=0.66,
+                                      pad=0.3))
             elif t == "restricted_area":
                 ax.add_patch(Polygon(np.column_stack([xs, ys]), closed=True,
                                      fc="none", ec=gb.MAGENTA, lw=1.0,
@@ -195,7 +218,7 @@ def render(model, out_prefix):
                         bbox=dict(fc="white", ec="none", alpha=0.6, pad=0.4))
 
     # ---- 点状要素(礁石/沉船/助航标志/底质/高程) ----
-    for f in model["aids"] + model["demo"]:
+    for f in model["aids"] + model.get("derived", []) + model["demo"]:
         gm, at, t = f["geom"], f.get("attrs", {}), f["type"]
         if gm["kind"] != "point":
             continue
@@ -344,16 +367,16 @@ def render(model, out_prefix):
          f"{config.MAGNETIC['annual_change']}", 3.4, size=1.05)
     tides = "   ".join(f"{k} {v}" for k, v in config.TIDES[:3])
     line(f"潮信: {tides}", 3.4, size=1.0)
-    line("资料来源: 水深 GEBCO 2020; 岸线 ©OpenStreetMap(ODbL); "
+    line("资料来源: 水深 GEBCO 2020; 岸线/管线 ©OpenStreetMap(ODbL); "
          "航标 OpenSeaMap/海事通告", 3.4, size=0.95)
     line("水深注记: 斜体为实测水深, 直体为深度不准确; 加点者为特殊水深",
          3.2, size=0.95)
-    line("注意: 本图为 AI 海图制图工作流演示产品, 碍航物与部分航标为演示要素, "
-         "不得用于航海!", 3.4, size=0.95, color="#B00000")
+    line("深水航道中轴/浅滩范围/管线禁锚区由公开数据派生推断, 非实测; "
+         "本图不得用于航海!", 3.4, size=0.95, color="#B00000")
 
     # ---- 图例(标题栏右侧, 独立 inset 坐标系避免被图面要素压盖) ----
     lg_x = tb_x + tb_w + st.mm2deg(5)
-    lg_w, lg_h = 74.0, 52.0
+    lg_w, lg_h = 74.0, 56.0
     ax.add_patch(Rectangle((lg_x, tb_y), st.mm2deg(lg_w), st.mm2deg(lg_h),
                            fc="white", ec="black", lw=1.2, zorder=35))
     lg_mm_x = mL + (lg_x - x0) / st.mm2deg(1.0)     # 图例框左下角(纸面毫米)
@@ -400,20 +423,30 @@ def render(model, out_prefix):
         (lambda x, y: gb.wind_turbine(lgs, lst, x, y), "风力涡轮机"),
     ]
     for col, items in ((0, items_left), (1, items_right)):
-        yy = lg_h - 11
+        yy = lg_h - 10.5
         for fn, label in items:
             sx = 5.5 + col * 36
             fn(sx, yy)
             lgs.text(sx + 5.5, yy, label, fontsize=lst.pt(1.05),
                      fontfamily=st.font, ha="left", va="center")
-            yy -= 6.4
+            yy -= 6.0
     # 线状图例
-    ly = lg_h - 49.5
+    ly = lg_h - 44.4
     lgs.plot([5, 12], [ly, ly], color="black", lw=1.4)
     lgs.text(14, ly, "海底管线", fontsize=lst.pt(1.05), fontfamily=st.font,
              va="center")
     lgs.plot([39, 46], [ly, ly], color=gb.MAGENTA, lw=1.0, ls=(0, (4, 2)))
     lgs.text(48, ly, "禁锚区/界线", fontsize=lst.pt(1.05), fontfamily=st.font,
+             va="center")
+    # 派生素材图例(深水航道中轴 / 浅滩)
+    ly2 = ly - 5.4
+    lgs.plot([5, 12], [ly2, ly2], color=gb.MAGENTA, lw=1.8,
+             ls=(0, (6, 2, 1.2, 2)))
+    lgs.text(14, ly2, "深水航道(示意)", fontsize=lst.pt(1.05),
+             fontfamily=st.font, va="center")
+    lgs.add_patch(Rectangle((39, ly2 - 1.1), 7, 2.2, fc="none", ec="#5A7A96",
+                            lw=0.45, ls=(0, (1, 1.6)), hatch="...."))
+    lgs.text(48, ly2, "浅滩 <5m", fontsize=lst.pt(1.05), fontfamily=st.font,
              va="center")
 
     # ---- 比例尺(图廓外下方) ----

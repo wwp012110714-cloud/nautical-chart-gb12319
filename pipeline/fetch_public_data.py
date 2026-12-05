@@ -210,12 +210,51 @@ out geom;
     return out
 
 
+def fetch_pipelines(force=False):
+    """越江/海底管线(man_made=cable|pipeline)。管线两侧为禁锚水域。"""
+    cache = os.path.join(config.CACHE_DIR, "osm_pipelines.json")
+    if not force and _cache_valid(cache):
+        print("[OSM] 使用缓存", cache)
+        with open(cache, encoding="utf-8") as f:
+            return json.load(f)
+
+    b = config.BBOX
+    bbox = f"{b['lat_min']},{b['lon_min']},{b['lat_max']},{b['lon_max']}"
+    ql = f"""
+[out:json][timeout:50];
+(
+  way["man_made"~"cable|pipeline"]({bbox});
+);
+out geom tags;
+"""
+    print("[OSM] 查询越江/海底管线 ...")
+    try:
+        js = _overpass_query(ql)
+        elements = js.get("elements", [])
+    except Exception as e:  # noqa: BLE001
+        print(f"[OSM] 管线查询失败({e}), 本图幅不绘禁锚区")
+        elements = []
+    out = {
+        "source": "OpenStreetMap via Overpass (man_made=cable|pipeline)",
+        "license": "© OpenStreetMap contributors (ODbL)",
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "bbox": b,
+        "elements": elements,
+    }
+    with open(cache, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OSM] 管线 {len(elements)} 条 -> {cache}")
+    return out
+
+
 if __name__ == "__main__":
     force = "--force" in sys.argv
     g = fetch_gebco_grid(force)
     c = fetch_osm_coast(force)
     s = fetch_seamarks(force)
+    p = fetch_pipelines(force)
     print("\n=== 阶段①完成 ===")
     print(f"GEBCO 水深点 : {len(g['points'])}")
     print(f"OSM 岸线要素 : {len(c['elements'])}")
     print(f"OpenSeaMap   : {len(s['elements'])} 航标")
+    print(f"越江管线     : {len(p['elements'])} 条")

@@ -125,7 +125,7 @@ def run_checks(model):
 
     # G8 灯质注记语法
     bad_lights, n_lights = [], 0
-    for f in model["aids"] + model["demo"]:
+    for f in model["aids"] + model.get("derived", []) + model["demo"]:
         a = f.get("attrs", {})
         if f["type"] in ("lighthouse", "beacon", "buoy_lateral", "beacon_special"):
             n_lights += 1
