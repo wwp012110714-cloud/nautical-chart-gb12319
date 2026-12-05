@@ -28,34 +28,52 @@
 > ⚠ ArcMap 读不了 GeoPackage（那是 Pro/QGIS 的格式）——**ArcMap 用 `shp/`**，
 > 数据包里同时给了 gpkg 是为了兼容 Pro/QGIS。
 
-## 2. 三步跑通
+## 2. 在 ArcGIS 里直接智能制图（工具箱方式，推荐）
 
-### 第一步：生成 ArcGIS 数据包（任意机器，本工作流内）
-```bash
-.venv/bin/python pipeline/arcgis_bridge.py
-```
-产出 `output/arcgis/`：
-| 文件 | 说明 |
-|---|---|
-| `shp/*.shp` | **ArcMap 主输入**：水深/岸线/等深线/碍航物/助航标志/线面设施/注记 9 个图层 |
-| `海图数据.gpkg` | 同内容 GeoPackage（Pro/QGIS 用；ArcMap 请忽略） |
-| `symbols/*.png` | **16 枚 GB 12319 符号图元**——与网页海图同一套，作"图片标记符号"用 |
-| `罗经花.png` | 图廓整饰元素 |
-| `lyr/` | ArcMap 符号模板目录（见 §3） |
-| `制图建议.json` | ★ 智能制图决策书（见 §4） |
+**制图本身就发生在 ArcGIS 里**——工作流只负责"喂数据和决策"，出图由 ArcMap 完成。
 
-### 第二步：ArcMap 一键成图
+### 安装工具箱（一次）
 1. 把整个项目文件夹拷到装有 ArcMap 的电脑（保持目录结构）
-2. 打开 ArcMap（新建空白地图即可，或打开你的图廓模板 mxd）
-3. 窗口 → Python，执行：
+2. ArcMap → **ArcToolbox 窗口 → 右键 → 添加工具箱** → 选择
+   `arcgis/GB12319智能制图.pyt`
+3. 工具箱出现两个工具：
+
+### ① 一键智能制图（日常用这个）
+双击 → 填参数 → 确定，**全程在 ArcGIS 内**完成：
+```
+[可选]数据流水线(公开数据→建模→质检→制图决策书)
+   ↓
+ArcMap 内: 按决策书加载图层 → 套用 GB12319 符号(.lyr 模板) →
+标注(水深斜体/危险物红/灯质紫红) → 标题栏填充 → 导出 PDF/TIFF/mxd
+```
+参数说明：
+| 参数 | 说明 |
+|---|---|
+| 工作区 | 项目根目录（含 `pipeline/` 与 `output/`） |
+| 先运行数据流水线 | 首次使用/换了图幅时勾选；会用 Python 3 跑 `run_all.py` |
+| 图廓模板 MXD | 可选，含 `{{占位符}}` 的整饰模板（见 §5） |
+| 导出 PDF / TIFF | 默认都出，300dpi |
+
+### ② 数据准备（只更新数据不出图）
+换图幅、更新公开数据、重跑质检时用。同样的工作流七阶段，产出数据包与决策书。
+
+### 备用方式：Python 窗口直跑
+不装工具箱也行，ArcMap → 窗口 → Python：
 ```python
 execfile(r"D:\你的路径\nautical-chart-gb12319\arcgis\make_chart_arcmap.py")
 ```
-自动完成：按决策书顺序加载图层 → 套用符号（.lyr 模板或基础渲染）→
-GB 12319 标注（水深斜体/危险物红/灯质紫红/白光晕）→ 标题栏占位符填充 →
-导出 **PDF + TIFF(300dpi)** + 工程 `海图工程.mxd`。
 
-### 第三步（可选）：发布 ArcGIS Online
+### 数据包内容（工具箱自动生成/更新）
+| 文件 | 说明 |
+|---|---|
+| `shp/*.shp` | **ArcMap 主输入**：9 个图层（水深/岸线/等深线/碍航物/航标/设施/注记） |
+| `海图数据.gdb / .gpkg` | FileGDB（ArcMap 可直接加）/ GeoPackage（Pro/QGIS） |
+| `symbols/*.png` | 16 枚 GB 12319 符号图元（与网页海图同一套） |
+| `罗经花.png` | 图廓整饰元素 |
+| `lyr/` | 符号模板目录（见 §3） |
+| `制图建议.json` | ★ 智能制图决策书（见 §4） |
+
+### 可选：发布 ArcGIS Online
 ```bash
 python arcgis/publish_agol.py     # 先在脚本头部填账号/门户
 ```

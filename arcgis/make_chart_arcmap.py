@@ -1,26 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-ArcMap 一键成图脚本 (arcpy.mapping, ArcGIS Desktop 10.x)
-=======================================================
-智能制图工作流的 ArcMap 生产端。读取 output/arcgis/ 数据包
-(shp/ + symbols/ + 制图建议.json), 在 ArcMap 中完成:
-加载图层 -> 符号化(.lyr 模板或基础渲染) -> 标注(GB12319 注记规则) ->
-标题栏填充 -> 导出 PDF/TIFF。
+ArcMap 智能制图核心 (arcpy.mapping, ArcGIS Desktop 10.x)
+========================================================
+把智能制图工作流的数据包(output/arcgis/)直接在 ArcMap 里变成专业海图:
+加载图层 -> 符号化(.lyr 模板或基础渲染) -> GB12319 标注 -> 标题栏填充 -> 导出。
 
-【运行环境】ArcGIS Desktop 10.x (ArcMap), 自带 Python 2.7
-【运行方式】ArcMap 打开地图文档(或新建空白地图)后, 窗口 → Python:
+三种用法:
+  A. ArcToolbox 双击 "GB12319智能制图.pyt" 里的工具(推荐, 全程在 ArcGIS 内);
+  B. ArcMap 的 Python 窗口: execfile(r"...\arcgis\make_chart_arcmap.py");
+  C. 其他脚本调用: from make_chart_arcmap import run; run(root=r"D:\...")
 
-    execfile(r"D:\你的路径\nautical-chart-gb12319\arcgis\make_chart_arcmap.py")
-
-  (ArcMap 的 Python 2.7 用 execfile; 也可在 ArcToolbox 添加脚本工具)
-
-【兼容性】本脚本同时兼容 Python 2.7(ArcMap) 与 Python 3(便于检查语法)。
-
-【关于符号】ArcMap 的 arcpy 无法凭空创建图片符号。两种方式:
-  A. 一次性手工配好(推荐, 10 分钟): 在符号选择器里把 symbols/ 的 PNG 设为
-     图片符号, 然后右键图层 -> 另存为图层文件 到 output/arcgis/lyr/,
-     以后本脚本会自动用 UpdateLayer 复用(见 docs/06 §3);
-  B. 直接跑本脚本: 自动设置标注/图层顺序/标题栏, 符号用基础渲染, 之后手调。
+兼容 Python 2.7(ArcMap) 与 Python 3(语法检查用)。
+符号说明: ArcMap 的 arcpy 无法凭空创建图片符号, 首次请按 docs/06 §3
+把 symbols/ 的 PNG 配成图片符号并另存 .lyr 到 output/arcgis/lyr/, 之后自动套用。
 """
 from __future__ import print_function
 
@@ -31,25 +23,17 @@ import os
 import arcpy
 import arcpy.mapping as mapping
 
-# ============================================================ 配置区
-ROOT = r""          # 工作区根目录(含 output/ 的目录); 留空则自动取本脚本上两级
+# 默认配置(可被 run() 覆盖)
+ROOT = r""          # 工作区根目录(含 output/); 留空取本脚本上两级
+TEMPLATE_MXD = r""  # 可选: 图廓整饰模板 MXD(docs/06 §5)
 EXPORT_PDF = True
 EXPORT_TIFF = True
-TEMPLATE_MXD = r""  # 可选: 图廓整饰模板 MXD 路径(docs/06 §2 教你做一次)
-# ============================================================
 
-if not ROOT:
-    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PKG = os.path.join(ROOT, "output", "arcgis")
-SHP = os.path.join(PKG, "shp")
-SYM = os.path.join(PKG, "symbols")
-LYR_DIR = os.path.join(PKG, "lyr")
+PKG = SHP = SYM = LYR_DIR = None
+ADVICE = None
+CH = None
 
-_advice_path = os.path.join(PKG, u"制图建议.json")
-ADVICE = json.load(io.open(_advice_path, encoding="utf-8"))
-CH = ADVICE["chart"]
-
-# GB 12319 标注样式(注记规则来自制图建议)
+# GB 12319 标注样式(注记规则)
 LABEL_STYLE = {
     "soundings": {"color": (20, 48, 74), "italic": True, "size": 7.5},
     "hazards":   {"color": (176, 0, 0), "italic": False, "size": 7},
@@ -60,7 +44,32 @@ LABEL_STYLE = {
 
 
 def log(msg):
-    print(u"[arcmap] " + msg)
+    try:
+        arcpy.AddMessage(u"[智能制图] " + msg)
+    except Exception:
+        print(u"[智能制图] " + msg)
+
+
+def load(root=None):
+    """初始化工作区与决策书。"""
+    global ROOT, PKG, SHP, SYM, LYR_DIR, ADVICE, CH
+    if root:
+        ROOT = root
+    if not ROOT:
+        ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    PKG = os.path.join(ROOT, "output", "arcgis")
+    SHP = os.path.join(PKG, "shp")
+    SYM = os.path.join(PKG, "symbols")
+    LYR_DIR = os.path.join(PKG, "lyr")
+    ap = os.path.join(PKG, u"制图建议.json")
+    if not os.path.exists(ap):
+        raise RuntimeError(
+            u"未找到数据包 " + ap + u"; 请先运行 pipeline/arcgis_bridge.py "
+            u"(或用工具箱的『数据准备』工具)")
+    ADVICE = json.load(io.open(ap, encoding="utf-8"))
+    CH = ADVICE["chart"]
+    log(u"工作区: " + ROOT)
+    return ADVICE
 
 
 def find_shp(layer_name):
@@ -69,7 +78,6 @@ def find_shp(layer_name):
 
 
 def add_layers(mxd, df):
-    """按制图建议的压盖顺序加载 shp 图层(先加的在下)。"""
     cfgs = sorted(ADVICE["layers"], key=lambda x: x.get("draw_order", 99))
     added = {}
     for cfg in cfgs:
@@ -92,15 +100,14 @@ def add_layers(mxd, df):
     return added
 
 
-def apply_lyr_template(mxd, df, name, lyr, cfg):
-    """方式A: 若用户保存过 .lyr 符号模板, 直接套用(推荐)。"""
+def apply_lyr_template(mxd, df, name, lyr):
     lp = os.path.join(LYR_DIR, name + ".lyr")
     if not os.path.exists(lp):
         return False
     try:
         src = mapping.Layer(lp)
         mapping.UpdateLayer(df, lyr, src, True)
-        log(u"套用符号模板 " + lp)
+        log(u"套用符号模板 " + name + u".lyr")
         return True
     except Exception as e:
         log(u"模板套用失败(改用基础渲染): " + str(e))
@@ -108,7 +115,6 @@ def apply_lyr_template(mxd, df, name, lyr, cfg):
 
 
 def apply_basic_symbology(lyr, cfg):
-    """方式B: arcpy 能做的基础渲染(精细符号需 .lyr 模板)。"""
     sym = cfg.get("symbol", {})
     stype = sym.get("type")
     try:
@@ -116,15 +122,11 @@ def apply_basic_symbology(lyr, cfg):
             lyr.symbology.updateRenderer("UNIQUE_VALUES")
             lyr.symbology.valueField = sym["field"]
             lyr.symbology.addAllValues()
-        elif stype == "point_no_symbol":
-            lyr.visible = False if cfg["name"].startswith(u"点状") else lyr.visible
-        # single_line/single_fill: ArcMap 默认线面符号, 可 .lyr 模板精调
     except Exception as e:
-        log(u"基础渲染失败(可忽略, 用模板精调): " + str(e))
+        log(u"基础渲染提示(可用 .lyr 模板精调): " + str(e))
 
 
 def apply_labels(lyr, cfg):
-    """GB 12319 标注: 表达式 + 字体样式(斜体/颜色)。"""
     lab = cfg.get("label")
     if not lab:
         return
@@ -143,8 +145,11 @@ def apply_labels(lyr, cfg):
         lc.symbol.font.name = u"Microsoft YaHei"
         lc.symbol.font.italic = (lab.get("font_style") == "italic"
                                  or style.get("italic", False))
-        lc.symbol.haloSymbol.color.rgb = arcpy.Color(255, 255, 255)
-        lc.symbol.haloSize = 0.7
+        try:
+            lc.symbol.haloSymbol.color.rgb = arcpy.Color(255, 255, 255)
+            lc.symbol.haloSize = 0.7
+        except Exception:
+            pass
         lyr.showLabels = True
         log(u"标注 " + cfg["name"] + u" (" + field + u")")
     except Exception as e:
@@ -152,8 +157,6 @@ def apply_labels(lyr, cfg):
 
 
 def fill_title_block(mxd):
-    """标题栏文本填充: 模板 MXD 中的 {{占位符}} 被替换为实际值。
-    模板制作见 docs/06 §2; 无模板时自动跳过。"""
     pairs = {
         u"{{TITLE}}": CH["title"],
         u"{{CHART_NO}}": CH["chart_no"],
@@ -171,14 +174,11 @@ def fill_title_block(mxd):
             hit += 1
         except Exception:
             pass
-    if hit:
-        log(u"标题栏填充 " + str(hit) + u" 项")
-    else:
-        log(u"未发现 {{占位符}}(未用模板或已填充), 跳过")
+    log(u"标题栏填充 " + str(hit) + u" 项" if hit else
+        u"未发现 {{占位符}}(未用模板或已填充)")
 
 
 def replace_compass(mxd):
-    """模板中的罗经花图片替换成 symbols/罗经花.png(若模板含名为罗经花的图片元素)。"""
     try:
         for el in mapping.ListLayoutElements(mxd, "PICTURE_ELEMENT"):
             if u"罗经" in el.name:
@@ -188,48 +188,59 @@ def replace_compass(mxd):
         log(u"罗经花替换跳过: " + str(e))
 
 
-def main():
-    log(u"工作区: " + ROOT)
+def run(root=None, template_mxd=None, export_pdf=True, export_tiff=True,
+        out_dir=None):
+    """智能制图主入口。返回导出的 PDF 路径(未导出则 None)。"""
+    global TEMPLATE_MXD, EXPORT_PDF, EXPORT_TIFF
+    if template_mxd:
+        TEMPLATE_MXD = template_mxd
+    EXPORT_PDF, EXPORT_TIFF = export_pdf, export_tiff
+    load(root)
+    out_dir = out_dir or PKG
+
     if TEMPLATE_MXD and os.path.exists(TEMPLATE_MXD):
         mxd = mapping.MapDocument(TEMPLATE_MXD)
         log(u"使用图廓模板: " + TEMPLATE_MXD)
     else:
         mxd = mapping.MapDocument("CURRENT")
-        log(u"使用当前打开的地图文档(CURRENT)")
+        log(u"使用当前地图文档(CURRENT)")
     dfs = mapping.ListDataFrames(mxd)
     if not dfs:
-        raise RuntimeError(u"地图文档中没有数据框, 请先在 ArcMap 打开/新建地图")
+        raise RuntimeError(u"地图文档没有数据框, 请先在 ArcMap 打开/新建地图")
     df = dfs[0]
     df.name = u"海图"
 
     log(u"[1/4] 加载图层 ...")
     added = add_layers(mxd, df)
-
     log(u"[2/4] 符号化 + 标注 ...")
     for name, (lyr, cfg) in added.items():
-        if not apply_lyr_template(mxd, df, name, lyr, cfg):
+        if not apply_lyr_template(mxd, df, name, lyr):
             apply_basic_symbology(lyr, cfg)
         apply_labels(lyr, cfg)
-
     log(u"[3/4] 图廓整饰 ...")
     fill_title_block(mxd)
     replace_compass(mxd)
 
     log(u"[4/4] 导出 ...")
-    out_pdf = os.path.join(PKG, u"ArcMap成品图.pdf")
-    out_tif = os.path.join(PKG, u"ArcMap成品图.tif")
+    pdf_path = None
     if EXPORT_PDF:
-        mapping.ExportToPDF(mxd, out_pdf, resolution=300)
-        log(u"PDF -> " + out_pdf)
+        pdf_path = os.path.join(out_dir, u"ArcMap成品图.pdf")
+        mapping.ExportToPDF(mxd, pdf_path, resolution=300)
+        log(u"PDF -> " + pdf_path)
     if EXPORT_TIFF:
-        mapping.ExportToTIFF(mxd, out_tif, resolution=300)
-        log(u"TIFF -> " + out_tif)
+        mapping.ExportToTIFF(mxd, os.path.join(out_dir, u"ArcMap成品图.tif"),
+                             resolution=300)
     try:
-        mxd.saveACopy(os.path.join(PKG, u"海图工程.mxd"))
+        mxd.saveACopy(os.path.join(out_dir, u"海图工程.mxd"))
         log(u"工程已保存 海图工程.mxd")
     except Exception as e:
-        log(u"工程保存跳过(用的是 CURRENT 文档): " + str(e))
+        log(u"工程保存跳过: " + str(e))
     log(u"完成。")
+    return pdf_path
+
+
+def main():
+    run()
 
 
 if __name__ == "__main__":

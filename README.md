@@ -37,8 +37,9 @@ pipeline/            七阶段流水线
   make_webmap.py     ⑥ 动态海图(夜航舰桥 UI)
   arcgis_bridge.py   ⑦ ArcGIS 数据包(制图决策书+shp/gpkg/符号)
   run_all.py         一键编排
-arcgis/              ArcGIS 生产端
-  make_chart_arcmap.py  ArcMap 一键成图(arcpy.mapping, Desktop 10.x)
+arcgis/              ArcGIS 生产端(智能制图直接在 ArcGIS 里发生)
+  GB12319智能制图.pyt    ★ ArcToolbox 工具箱: 双击一键智能制图/数据准备
+  make_chart_arcmap.py  成图核心(arcpy.mapping, Desktop 10.x)
   make_chart_pro.py     ArcGIS Pro 版(arcpy.mp, 备用)
   publish_agol.py       ArcGIS Online 发布(REST)
 data/                要素模型 + 数据缓存
