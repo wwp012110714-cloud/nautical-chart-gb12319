@@ -27,9 +27,9 @@ python pipeline/run_all.py          # 一键全流程; --fetch 强制重抓数�
 | ③ 图式渲染 | `render_chart.py` | features.json | PNG / SVG / PDF 海图 | 图廓整饰齐全 |
 | ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 15 项检查, FAIL 清零 |
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
-| ⑥ 动态海图 | `make_webmap.py` | features.json | webmap.html(夜航舰桥 UI, 灯质闪烁/潮汐分析, 单文件) | 无头浏览器截图验证 |
-| ⑦ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
-| ⑧ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/mxd(自动调度 ArcMap; 无 ArcGIS 环境则跳过) | 优雅降级 |
+| ⑥ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
+| ⑦ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/mxd + ArcMap底图.png(自动调用本地 ArcMap; 无环境跳过) | 优雅降级 |
+| ⑧ 动态海图 | `make_webmap.py` | features.json + ArcMap底图.png | webmap.html(基于 ArcMap 成图的动态海图; 无底图回退矢量模式) | 无头浏览器截图验证 |
 
 ## GB 12319-2022 强制规则(改图前必读)
 

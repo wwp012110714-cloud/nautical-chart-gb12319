@@ -189,6 +189,26 @@ def replace_compass(mxd):
         log(u"罗经花替换跳过: " + str(e))
 
 
+def export_base_image(mxd, df, out_png):
+    """导出"动态海图底图": 只含地图内容(隐藏动态要素层), 供 webmap 影像叠加。
+    动态层(水深/碍航物/航标/注记)由动态海图自己绘制, 以支持灯质闪烁与潮汐分析。"""
+    dynamic = (u"soundings", u"hazards", u"aids", u"notes")
+    hidden = []
+    try:
+        for l in mapping.ListLayers(mxd, data_frame=df):
+            if l.name in dynamic and l.visible:
+                l.visible = False
+                hidden.append(l)
+        mapping.ExportToPNG(mxd, out_png, data_frame=df, df_export_width=1800)
+        log(u"动态海图底图 -> " + out_png)
+    finally:
+        for l in hidden:
+            try:
+                l.visible = True
+            except Exception:
+                pass
+
+
 def run(root=None, template_mxd=None, export_pdf=True, export_tiff=True,
         out_dir=None):
     """智能制图主入口。返回导出的 PDF 路径(未导出则 None)。"""
@@ -210,6 +230,15 @@ def run(root=None, template_mxd=None, export_pdf=True, export_tiff=True,
         raise RuntimeError(u"地图文档没有数据框, 请先在 ArcMap 打开/新建地图")
     df = dfs[0]
     df.name = u"海图"
+    # 数据框对齐图幅范围(保证 ArcMap底图.png 与动态海图坐标精确套合)
+    ext = CH.get("extent_wgs84")
+    if ext:
+        try:
+            df.spatialReference = arcpy.SpatialReference(4326)
+            df.extent = arcpy.Extent(ext[0], ext[1], ext[2], ext[3])
+            log(u"数据框范围: " + u", ".join(str(v) for v in ext))
+        except Exception as e:
+            log(u"设置数据框范围失败(底图套合可能偏差): " + str(e))
 
     log(u"[1/4] 加载图层 ...")
     added = add_layers(mxd, df)
@@ -221,6 +250,9 @@ def run(root=None, template_mxd=None, export_pdf=True, export_tiff=True,
     log(u"[3/4] 图廓整饰 ...")
     fill_title_block(mxd)
     replace_compass(mxd)
+
+    # 动态海图底图(阶段⑧消费): 纯地图内容, 不含动态要素层
+    export_base_image(mxd, df, os.path.join(out_dir, u"ArcMap底图.png"))
 
     log(u"[4/4] 导出 ...")
     pdf_path = None

@@ -34,9 +34,9 @@ pipeline/            七阶段流水线
   render_chart.py    ③ 渲染(分层设色+图廓整饰)
   qa_check.py        ④ 15 项质量门
   export_geojson.py  ⑤ GeoJSON 导出
-  make_webmap.py     ⑥ 动态海图(夜航舰桥 UI)
-  arcgis_bridge.py   ⑦ ArcGIS 数据包(制图决策书+shp/gpkg/符号)
-  arcgis_render.py   ⑧ ArcGIS 智能制图(自动调度 ArcMap/Pro, 无环境则跳过)
+  arcgis_bridge.py   ⑥ ArcGIS 数据包(制图决策书+shp/gpkg/符号)
+  arcgis_render.py   ⑦ ArcGIS 智能制图(自动调用本地 ArcMap/Pro, 无环境跳过)
+  make_webmap.py     ⑧ 动态海图(基于 ArcMap 成图底图, 夜航舰桥 UI)
   run_all.py         一键编排(八阶段)
 arcgis/              ArcGIS 生产端(智能制图直接在 ArcGIS 里发生)
   GB12319智能制图.pyt    ★ ArcToolbox 工具箱: 双击一键智能制图/数据准备

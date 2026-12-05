@@ -562,6 +562,8 @@ const ICONS = __ICONS__;
 const GLYPH_DATA = __GLYPHS__;
 const EMPTY_GLYPH = '';
 const SAFETY = __SAFETY__;
+const BASE_IMG = "__BASEIMG__";     // ArcMap 成图底图(data URL; 空=矢量模式)
+const BASE_NOTE = "__BASENOTE__";
 
 function glyphReplacer(url, resourceType) {
   if (resourceType === 'Glyphs') {
@@ -763,6 +765,21 @@ map.on('load', () => {
   const add = (id, data) => map.addSource(id, { type:'geojson', data });
   for (const k of Object.keys(DATA)) add(k, DATA[k]);
 
+  // —— ArcMap 成图底图模式: 专业图面来自 ArcGIS, 动态要素矢量叠加 ——
+  if (BASE_IMG) {
+    map.addSource('basemap', { type: 'image', url: BASE_IMG,
+      coordinates: [[__LONMIN__, __LATMIN__], [__LONMAX__, __LATMIN__],
+                    [__LONMAX__, __LATMAX__], [__LONMIN__, __LATMAX__]] });
+    map.addLayer({ id: 'basemap', type: 'raster', source: 'basemap',
+      paint: { 'raster-resampling': 'linear' } });
+    if (BASE_NOTE) {
+      const t = document.querySelector('#chart-title .meta');
+      const dt = document.createElement('dt'); dt.textContent = '底图';
+      const dd = document.createElement('dd'); dd.textContent = BASE_NOTE;
+      t.appendChild(dt); t.appendChild(dd);
+    }
+  }
+
   map.addLayer({id:'tint', type:'fill', source:'tints',
     paint:{'fill-color':['match',['get','band'],
       1,'#A9CFE4',2,'#C3DDEE',3,'#DAEAF3',4,'#EDF4F8','#FFFFFF']}});
@@ -809,6 +826,17 @@ map.on('load', () => {
       'text-size':11.5},
     paint:{'text-color':'#7a0066','text-halo-color':'rgba(255,255,255,0.85)',
       'text-halo-width':1.5}});
+
+  // 底图模式: 矢量底图层让位给 ArcMap 影像(图面以 ArcGIS 为准)
+  if (BASE_IMG) {
+    ['tint','land-fill','coast-line','grat','contour','contour-safe',
+     'contour-label','areas','lines','line-label','area-label'].forEach(
+      id => map.setLayoutProperty(id, 'visibility', 'none'));
+    ['tints','contours','areas'].forEach(k => {
+      const chip = document.querySelector('.chip[data-layer="' + k + '"]');
+      if (chip) chip.style.display = 'none';
+    });
+  }
 
   DATA.hazards.features.forEach(f => makeMarker(f, 'haz'));
   DATA.aids.features.forEach(f => makeMarker(f, 'aid'));
@@ -861,14 +889,28 @@ def main():
             .replace("__LATMAX__", str(b["lat_max"]))
             .replace("__ICONS__", json.dumps(icons))
             .replace("__DATA__", json.dumps(data, ensure_ascii=False)))
+    # —— ArcMap 成图底图(阶段⑦产出): 存在则启用"底图模式" ——
+    base_png = os.path.join(config.OUTPUT_DIR, "arcgis", "ArcMap底图.png")
+    if os.path.exists(base_png):
+        base_b64 = base64.b64encode(open(base_png, "rb").read()).decode()
+        base_img = "data:image/png;base64," + base_b64
+        base_note = "ArcMap 成图(动态要素为矢量叠加)"
+        mode = "ArcMap底图模式"
+    else:
+        base_img = ""
+        base_note = ""
+        mode = "矢量模式"
+    html = html.replace("__BASEIMG__", base_img).replace(
+        "__BASENOTE__", base_note)
+
     out = os.path.join(config.OUTPUT_DIR, "webmap.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
     n_lights = sum(1 for x in data["aids"]["features"] + data["hazards"]["features"]
                    if x["properties"].get("light"))
-    print(f"[webmap] v3 夜航舰桥 {out}  ({os.path.getsize(out) // 1024} KB, "
-          f"图标 {len(icons)} 枚, 灯质 {n_lights} 处, 设色 "
-          f"{len(data['tints']['features'])} 面)")
+    print(f"[webmap] v3 夜航舰桥 [{mode}] {out}  "
+          f"({os.path.getsize(out) // 1024} KB, 图标 {len(icons)} 枚, "
+          f"灯质 {n_lights} 处, 设色 {len(data['tints']['features'])} 面)")
 
 
 if __name__ == "__main__":

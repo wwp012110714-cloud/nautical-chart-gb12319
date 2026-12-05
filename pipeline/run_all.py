@@ -23,12 +23,12 @@ PY = sys.executable
 STAGES = [
     ("① 公开数据获取", "fetch_public_data.py", []),
     ("② 要素构建", "build_features.py", []),
-    ("③ GB12319 渲染", "render_chart.py", []),
+    ("③ GB12319 渲染(快速预览)", "render_chart.py", []),
     ("④ 质检", "qa_check.py", []),
     ("⑤ GeoJSON 导出", "export_geojson.py", []),
-    ("⑥ 动态海图", "make_webmap.py", []),
-    ("⑦ ArcGIS 数据包", "arcgis_bridge.py", []),
-    ("⑧ ArcGIS 智能制图", "arcgis_render.py", []),   # 可选阶段
+    ("⑥ ArcGIS 数据包", "arcgis_bridge.py", []),
+    ("⑦ ArcGIS 智能制图", "arcgis_render.py", []),   # 可选阶段
+    ("⑧ 动态海图(基于ArcMap成图)", "make_webmap.py", []),
 ]
 OPTIONAL = {"arcgis_render.py"}   # 环境缺失时跳过(exit 2), 失败仅告警
 

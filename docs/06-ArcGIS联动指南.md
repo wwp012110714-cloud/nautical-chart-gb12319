@@ -34,14 +34,15 @@
 
 ```
 ① 公开数据 → ② 要素建模 → ③ GB12319渲染 → ④ 质检 → ⑤ GeoJSON
-→ ⑥ 动态海图 → ⑦ ArcGIS数据包 → ⑧ ArcGIS智能制图(自动调度 ArcMap/Pro)
+→ ⑥ ArcGIS数据包 → ⑦ ArcGIS智能制图(自动调度 ArcMap/Pro)
+→ ⑧ 动态海图(基于 ArcMap 成图)
 ```
 
 ```bash
 .venv/bin/python pipeline/run_all.py      # 一键跑到底(含 ArcGIS 成图)
 ```
 
-阶段⑧的自动化逻辑（`pipeline/arcgis_render.py`）：
+阶段⑦的自动化逻辑（`pipeline/arcgis_render.py`）：
 1. **发现 ArcGIS 环境**：ArcGIS Desktop 的 Python（如 `C:\Python27\ArcGIS10.8\python.exe`，
    可用 `config.ARCGIS` 或环境变量 `ARCGIS_PYTHON` 指定）→ 优先；找不到则试 Pro 的 Python
 2. **后台调用 arcpy 成图**：数据包 + 制图决策书 → 符号化/标注/图廓 → PDF/TIFF/mxd
@@ -119,6 +120,25 @@ execfile(r"D:\你的路径\nautical-chart-gb12319\arcgis\make_chart_arcmap.py")
 ```bash
 python arcgis/publish_agol.py     # 先在脚本头部填账号/门户
 ```
+
+## 2c. 动态海图基于 ArcMap 成图（阶段⑧）
+
+阶段⑧的动态海图**以 ArcMap 导出的图面为底图**：图面（陆地/等深线/标注/制图综合）
+是 ArcGIS 的专业水准，动态层叠在上面保持"活"的：
+
+```
+ArcMap 出图时额外导出 ArcMap底图.png
+  (数据框范围精确对齐图幅; 隐藏水深/碍航物/航标等动态要素层)
+        ↓
+阶段⑧ make_webmap.py 检测到 ArcMap底图.png
+  -> 底图模式: ArcMap 影像铺底 + 动态要素矢量叠加
+     (灯质闪烁标记 / 潮汐安全水深分析(水深标红) / 悬停查询)
+  -> 没有 ArcMap底图.png 时自动回退"矢量模式"(不依赖 ArcGIS 的独立形态)
+```
+
+为什么动态要素不画进底图？灯质要**闪烁**、水深要随**潮汐**变色——这些必须是动态层。
+底图负责"专业图面"，动态层负责"航海交互"，各司其职。
+标题栏会自动标注 `底图 ArcMap 成图(动态要素为矢量叠加)`。
 
 ## 3. 符号问题（ArcMap 的现实约束，10 分钟一次性配置）
 
