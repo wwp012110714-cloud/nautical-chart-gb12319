@@ -9,3 +9,6 @@ __pycache__/
 output/_debug.html
 
 # 字体请按 docs/03 或 README 自行下载(Noto Sans CJK SC)
+
+# ArcGIS 本地生成的底图(含预览标记)
+output/arcgis/ArcMap底图.png*

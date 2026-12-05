@@ -894,7 +894,10 @@ def main():
     if os.path.exists(base_png):
         base_b64 = base64.b64encode(open(base_png, "rb").read()).decode()
         base_img = "data:image/png;base64," + base_b64
-        base_note = "ArcMap 成图(动态要素为矢量叠加)"
+        if os.path.exists(base_png + ".preview"):
+            base_note = "预览模拟底图(待 ArcMap 生成正式底图)"
+        else:
+            base_note = "ArcMap 成图(动态要素为矢量叠加)"
         mode = "ArcMap底图模式"
     else:
         base_img = ""
