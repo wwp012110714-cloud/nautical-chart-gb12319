@@ -29,6 +29,7 @@ from matplotlib.path import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
 import gb12319 as gb
+import legend as legend_mod
 
 LEVELS = [-500, 0, 2, 5, 10, 20, 500]
 BAND_COLORS = {1: "#A9CFE4", 2: "#C3DDEE", 3: "#DAEAF3",
@@ -260,12 +261,19 @@ def build_layers(model):
                 p[k] = a[k]
         return p
 
-    land, lines, areas, hazards, aids = [], [], [], [], []
+    # 陆/水分源: 只有 kind=land 的环才能填陆地色, 否则水域会被米黄盖住
+    land, water, lines, areas, hazards, aids = [], [], [], [], [], []
+    seen_ring = set()
     for r in model["rings"]:
+        key = tuple((round(x, 6), round(y, 6)) for x, y in r["ring"])
+        if key in seen_ring or tuple(reversed(key)) in seen_ring:
+            continue
+        seen_ring.add(key)
         ring = r["ring"] + [r["ring"][0]]
-        land.append({"type": "Feature",
-                     "geometry": {"type": "Polygon", "coordinates": [ring]},
-                     "properties": {"kind": r["kind"]}})
+        feat = {"type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": {"kind": r["kind"]}}
+        (land if r["kind"] == "land" else water).append(feat)
     contours = []
     for c in model["contours"]:
         for path in c["paths"]:
@@ -333,7 +341,8 @@ def build_layers(model):
         v += step
 
     tints = tint_features(model["grid"])
-    return {"tints": gj(tints), "land": gj(land), "contours": gj(contours),
+    return {"tints": gj(tints), "land": gj(land), "water": gj(water),
+            "contours": gj(contours),
             "lines": gj(lines), "areas": gj(areas), "hazards": gj(hazards),
             "aids": gj(aids), "soundings": gj(snd), "graticule": gj(grat)}
 
@@ -372,7 +381,7 @@ html,body{margin:0;height:100%;font-family:var(--sans);background:var(--abyss);
   border-color:rgba(23,34,43,.18)}
 
 /* 图名牌(左上) */
-#chart-title{top:34px;left:18px;padding:18px 22px 14px;max-width:340px}
+#chart-title{top:34px;left:18px;padding:18px 22px 14px;max-width:420px}
 #chart-title h1{font-family:var(--serif);font-weight:700;font-size:26px;
   letter-spacing:.06em;margin:0 0 10px;color:#fff}
 #chart-title h1 span{display:block;font-family:var(--sans);font-size:11px;
@@ -417,12 +426,13 @@ html,body{margin:0;height:100%;font-family:var(--sans);background:var(--abyss);
 #safety-note b{color:#fff;font-weight:600}
 
 /* 图例(左下·纸片) */
-#legend{left:18px;bottom:18px;width:268px;padding:14px 16px}
+#legend{left:18px;bottom:18px;width:268px;padding:14px 16px;
+  max-height:calc(100vh - 210px);overflow-y:auto}
 #legend h2{font-family:var(--serif);font-size:15px;letter-spacing:.3em;
   margin:0 0 10px;color:var(--ink);font-weight:700}
 .lg-row{display:flex;align-items:center;gap:9px;font-size:11.5px;
-  color:#3a4650;line-height:1.2;padding:2.5px 0}
-.lg-row img{width:26px;height:26px;flex:none}
+  color:#3a4650;line-height:1.2;padding:1.6px 0}
+.lg-row img{width:22px;height:22px;flex:none}
 .lg-swatch{width:14px;height:14px;border-radius:50%;flex:none;
   border:1.2px solid rgba(23,34,43,.35)}
 
@@ -501,7 +511,7 @@ body.z-high .mk .glow{display:block}
 <div id="notice">演示图，水深与岸线为公开数据，碍航物与部分航标为演示要素，不得用于航海</div>
 
 <div class="panel" id="chart-title">
-  <h1><span>GBW-DEMO-001</span>__TITLE__</h1>
+  <h1><span>__CHARTNO__</span>__TITLE__</h1>
   <dl class="meta">
     <dt>比例尺</dt><dd>1:__SCALE__</dd>
     <dt>投影</dt><dd>墨卡托 · 2000国家大地坐标系</dd>
@@ -537,14 +547,7 @@ body.z-high .mk .glow{display:block}
 
 <div class="panel paper" id="legend">
   <h2>图例</h2>
-  <div class="lg-row"><img data-icon="ic_rock_exposed"><span>明礁(屿)</span></div>
-  <div class="lg-row"><img data-icon="ic_rock_drying"><span>干出礁 · 干出高度(m)</span></div>
-  <div class="lg-row"><img data-icon="ic_rock_covered"><span>暗礁 · 危险线内禁入</span></div>
-  <div class="lg-row"><img data-icon="ic_wreck_danger"><span>沉船(危险)</span></div>
-  <div class="lg-row"><img data-icon="ic_lighthouse"><span>灯塔 · 紫红为灯质</span></div>
-  <div class="lg-row"><img data-icon="ic_buoy_port"><img data-icon="ic_buoy_star"><span>左红右绿侧面标</span></div>
-  <div class="lg-row"><span class="lg-swatch" style="background:#A9CFE4"></span><span>深度分层 0-2 / 2-5 / 5-10 / 10-20 / &gt;20 m</span></div>
-  <div class="lg-row"><span class="lg-swatch" style="background:#0050A0;width:22px;height:5px;border-radius:2px"></span><span>安全等深线 __SAFETY__ m</span></div>
+  __LEGEND__
 </div>
 
 <svg id="compass" viewBox="0 0 100 100" aria-label="罗经花">
@@ -768,6 +771,15 @@ document.querySelectorAll('#legend img[data-icon]').forEach(img => {
   img.src = 'data:image/png;base64,' + ic[1];
 });
 
+/* 图层开关贴着图例上沿排, 图例行数变化时自动让位 */
+(function () {
+  const lg = document.getElementById('legend'), ly = document.getElementById('layers');
+  if (!lg || !ly) return;
+  const place = () => { ly.style.bottom = (lg.offsetHeight + 30) + 'px'; };
+  place();
+  window.addEventListener('resize', place);
+})();
+
 map.on('load', () => {
   try {
   const add = (id, data) => map.addSource(id, { type:'geojson', data });
@@ -788,6 +800,8 @@ map.on('load', () => {
     }
   }
 
+  map.addLayer({id:'water-fill', type:'fill', source:'water',
+    paint:{'fill-color':'#DCEBF4'}});
   map.addLayer({id:'tint', type:'fill', source:'tints',
     paint:{'fill-color':['match',['get','band'],
       1,'#A9CFE4',2,'#C3DDEE',3,'#DAEAF3',4,'#EDF4F8','#FFFFFF']}});
@@ -837,7 +851,7 @@ map.on('load', () => {
 
   // 底图模式: 矢量底图层让位给 ArcMap 影像(图面以 ArcGIS 为准)
   if (BASE_IMG) {
-    ['tint','land-fill','coast-line','grat','contour','contour-safe',
+    ['water-fill','tint','land-fill','coast-line','grat','contour','contour-safe',
      'contour-label','areas','lines','line-label','area-label'].forEach(
       id => map.setLayoutProperty(id, 'visibility', 'none'));
     ['tints','contours','areas'].forEach(k => {
@@ -866,6 +880,9 @@ def main():
     data = build_layers(model)
     icons = render_icons()
     b, ch = config.BBOX, config.CHART
+    present = legend_mod.present_types(
+        model["aids"] + model.get("derived", []) + model.get("demo", []))
+    legend_html = legend_mod.web_rows(present, ch["safety_depth_m"])
 
     assets = os.path.join(config.OUTPUT_DIR, "assets")
     ml_js = open(os.path.join(assets, "maplibre-gl.js"), encoding="utf-8").read()
@@ -884,6 +901,8 @@ def main():
             .replace("__ML_CSS__", ml_css)
             .replace("__GLYPHS__", json.dumps(glyphs))
             .replace("__TITLE__", ch["title"])
+            .replace("__CHARTNO__", ch.get("chart_no", "GBW-DEMO-001"))
+            .replace("__LEGEND__", legend_html)
             .replace("__SCALE__", f"{ch['scale_denom']:,}")
             .replace("__SOUNDING_DATUM__", ch["sounding_datum"])
             .replace("__HEIGHT_DATUM__", ch["height_datum"])

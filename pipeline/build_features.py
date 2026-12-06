@@ -160,14 +160,91 @@ def classify_rings(rings, grid):
     return out
 
 
+def build_coast_rings(coast, grid):
+    """用平面多边形化重建岸线环: 裁剪 -> 去重 -> 加图廓边 -> polygonize -> 分类.
+
+    比"开放链按端点拼接"稳健: 多条海岸线在端点处被错误串成一个自相交环时,
+    会把水道也填成陆地(ArcGIS 里表现为一条米黄带压住航道)。这里把海岸线
+    与图廓边一起做多边形化, 得到互不重叠的面, 再按 GEBCO 高程判陆/水。
+    """
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union, polygonize
+
+    b = config.BBOX
+    rect = box(b["lon_min"], b["lat_min"], b["lon_max"], b["lat_max"])
+
+    raw = []
+    for e in coast["elements"]:
+        tags = e.get("tags", {})
+        if e["type"] == "way" and e.get("geometry"):
+            if tags.get("natural") in ("coastline", "land"):
+                pts = [(g["lon"], g["lat"]) for g in e["geometry"]]
+                if len(pts) >= 2:
+                    raw.append(pts)
+        elif e["type"] == "relation":
+            for m in e.get("members", []):
+                if m.get("role") == "outer" and m.get("geometry"):
+                    pts = [(g["lon"], g["lat"]) for g in m["geometry"]]
+                    if len(pts) >= 2:
+                        raw.append(pts)
+
+    seen = set()
+    lines = []
+    for pts in raw:
+        geom = LineString(pts).intersection(rect)
+        if geom.is_empty:
+            continue
+        parts = ([geom] if geom.geom_type == "LineString"
+                 else list(geom.geoms) if geom.geom_type == "MultiLineString"
+                 else [])
+        for part in parts:
+            cpts = [(round(x, 7), round(y, 7)) for x, y in part.coords]
+            if len(cpts) < 2:
+                continue
+            key, rkey = tuple(cpts), tuple(reversed(cpts))
+            if key in seen or rkey in seen:
+                continue
+            seen.add(key)
+            lines.append(LineString(cpts))
+    if not lines:
+        return []
+
+    faces = [f for f in polygonize(unary_union(lines + [rect.boundary]))
+             if f.area > 1e-9]
+
+    pts = np.array([(p[1], p[0]) for p in grid["points"]])  # (lon, lat)
+    elev = np.array([p[2] for p in grid["points"]])
+    out = []
+    for f in faces:
+        inside = Path(np.array(f.exterior.coords)).contains_points(pts, radius=1e-6)
+        frac = (elev[inside] > 0).mean() if inside.sum() >= 3 else 0.5
+        kind = "land" if frac >= 0.5 else "water"
+        out.append({"kind": kind,
+                    "ring": [[round(x, 6), round(y, 6)]
+                             for x, y in f.exterior.coords]})
+        # 面内孔洞按相反类型单独成环, 供"陆地减水域"与填色使用
+        for hole in f.interiors:
+            out.append({"kind": "water" if kind == "land" else "land",
+                        "ring": [[round(x, 6), round(y, 6)]
+                                 for x, y in hole.coords]})
+    return out
+
+
 # =============================================================== 水深/等深线
 def build_soundings(grid, land_rings):
     """GEBCO -> 水深点; 剔除陆地环内点; 相邻异常浅点标特殊水深。"""
+    from shapely.geometry import Point, Polygon
+
     pts = [(p[1], p[0], -p[2]) for p in grid["points"] if p[2] < 0]  # (lon, lat, 水深)
-    paths = [Path(np.array(r["ring"])) for r in land_rings if r["kind"] == "land"]
+    # 0.0015°(~160m) 缓冲: 海岸线与 GEBCO 450m 网格不完全重合,
+    # 边界上的点会被 QA 的射线法判为落陆, 这里提前剔除
+    land_polys = [Polygon(r["ring"]).buffer(0.0015)
+                  for r in land_rings
+                  if r["kind"] == "land" and len(r["ring"]) >= 4]
     out = []
     for lon, lat, depth in pts:
-        if any(p.contains_point((lon, lat)) for p in paths):
+        p = Point(lon, lat)
+        if any(poly.contains(p) for poly in land_polys):
             continue
         out.append({"lon": lon, "lat": lat, "depth": round(depth, 1),
                     "reliable": True, "special": False})
@@ -671,8 +748,11 @@ def main():
         pipelines = {"elements": []}
 
     print("[build] 岸线拓扑重建 ...")
-    rings = assemble_coastline(coast)
-    ring_info = classify_rings(rings, grid)
+    ring_info = build_coast_rings(coast, grid)
+    if not ring_info:
+        # 极端情况下(海岸线缺失)回退旧逻辑, 至少保证流程可跑
+        rings = assemble_coastline(coast)
+        ring_info = classify_rings(rings, grid)
     n_land = sum(1 for r in ring_info if r["kind"] == "land")
     print(f"  环 {len(ring_info)} 个 (陆地 {n_land})")
 

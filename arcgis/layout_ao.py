@@ -234,10 +234,11 @@ def draw_frame(gc):
              line_sym(C_TEXT, 0.7))
 
 
-def draw_title(gc, chart_no):
+def draw_title(gc, chart_no, title=None):
     x0, x1 = 29.0, 618.0
     # 标题区必须在图框底边(MAP_B=160)以下, 否则字会压在图廓线上
-    add_text(gc, x0, 141, x1, 155, u"吴淞口及长江口南港航道图",
+    # 图名取自制图决策书(由 config.py 加载 data/brief.json), 不写死
+    add_text(gc, x0, 141, x1, 155, title or u"吴淞口及长江口南港港湾图",
              text_sym(22, C_TEXT, True), 1, 1)
     add_text(gc, x0, 131, x1, 140, u"（长江口南港 · 吴淞口 — 横沙西）",
              text_sym(10.5, C_TEXT), 1, 1)
@@ -284,35 +285,53 @@ def draw_notes(gc):
         yy -= 6.0
 
 
-def draw_legend(gc):
-    u"""自绘图例: 两栏, 图标直接用 symbols_bmp。"""
+def draw_legend(gc, present=None, sides=None):
+    u"""自绘图例: 两栏, 图标直接用 symbols_bmp。只列本图出现的符号。"""
+    present = present or set()
+    sides = sides or set()
+
+    def _has(req):
+        if not req or not present:      # 无清单时保持旧行为(全列)
+            return True
+        if ":" in req:
+            t, s = req.split(":", 1)
+            return t in present and (s in sides or not sides)
+        return req in present
+
     X0, X1 = 630.0, 826.0
     top = 470.0
     add_text(gc, X0, top, X1, top + 12, u"图　　例", text_sym(12, C_TEXT, True), 1, 1)
     add_line(gc, X0, top - 3, X1, top - 3, line_sym(C_TEXT, 0.5))
 
     items = [
-        ("line", C_TEXT, 0.9, 0, u"岸线"),
-        ("line", C_BLUE, 0.35, 0, u"等深线"),
-        ("line", C_SAFETY, 1.4, 0, u"安全等深线 9.5 m"),
-        ("line", C_MAGENTA, 1.5, 1, u"深水航道（示意）"),
-        ("line", C_PIPE, 1.1, 3, u"海底管线"),
-        ("line", C_ANCH, 0.8, 1, u"锚地界线"),
-        ("fill", C_SHOAL, (60, 130, 175), 0, u"浅滩 <5 m"),
-        ("fill", C_RES, C_MAGENTA, 0, u"禁锚区（管线保护区）"),
-        ("fill", C_SEA, None, 0, u"海域"),
-        ("fill", C_LAND, (120, 105, 80), 0, u"陆地"),
-        ("icon", "ic_lighthouse.bmp", 9.0, None, u"灯塔"),
-        ("icon", "ic_beacon.bmp", 8.0, None, u"灯桩"),
-        ("icon", "ic_buoy_special.bmp", 8.0, None, u"专用标 / 系船浮筒"),
-        ("icon", "ic_buoy_port.bmp", 8.0, None, u"左侧标"),
-        ("icon", "ic_virtual.bmp", 8.0, None, u"AIS 虚拟航标"),
-        ("icon", "ic_wreck_super.bmp", 8.0, None, u"沉船（露出桅杆）"),
-        ("text", u"12.3", 8.0, None, u"水深注记（米，斜体为实测）"),
-        ("text", u"+", 8.0, None, u"底质注记"),
+        ("line", C_TEXT, 0.9, 0, u"岸线", None),
+        ("line", C_BLUE, 0.35, 0, u"等深线", None),
+        ("line", C_SAFETY, 1.4, 0, u"安全等深线 9.5 m", None),
+        ("line", C_MAGENTA, 1.5, 1, u"深水航道（示意）", "deep_channel"),
+        ("line", C_PIPE, 1.1, 3, u"海底管线", "pipeline"),
+        ("line", C_ANCH, 0.8, 1, u"锚地界线", "anchorage"),
+        ("fill", C_SHOAL, (60, 130, 175), 0, u"浅滩 <5 m", "shoal"),
+        ("fill", C_RES, C_MAGENTA, 0, u"禁锚区（管线保护区）", "restricted_area"),
+        ("fill", C_SEA, None, 0, u"海域", None),
+        ("fill", C_LAND, (120, 105, 80), 0, u"陆地", None),
+        ("icon", "ic_lighthouse.bmp", 9.0, None, u"灯塔", "lighthouse"),
+        ("icon", "ic_beacon.bmp", 8.0, None, u"灯桩", "beacon"),
+        ("icon", "ic_buoy_special.bmp", 8.0, None, u"专用标 / 系船浮筒",
+         "beacon_special"),
+        ("icon", "ic_buoy_port.bmp", 8.0, None, u"左侧标", "buoy_lateral:port"),
+        ("icon", "ic_buoy_star.bmp", 8.0, None, u"右侧标",
+         "buoy_lateral:starboard"),
+        ("icon", "ic_virtual.bmp", 8.0, None, u"AIS 虚拟航标", "virtual_aton"),
+        ("icon", "ic_wreck_super.bmp", 8.0, None, u"沉船（露出桅杆）",
+         "wreck_superstructure"),
+        ("icon", "ic_anchor.bmp", 8.0, None, u"其他海图标志(OSM 未分类)",
+         "seamark_other"),
+        ("text", u"12.3", 8.0, None, u"水深注记（米，斜体为实测）", None),
     ]
-    y = top - 14.0
-    for kind, a, b, d, label in items:
+    y = top - 13.0
+    for kind, a, b, d, label, req in items:
+        if not _has(req):
+            continue
         if kind == "line":
             add_line(gc, X0 + 2, y + 3.0, X0 + 26, y + 3.0, line_sym(a, b, d))
         elif kind == "fill":
@@ -323,8 +342,8 @@ def draw_legend(gc):
             add_text(gc, X0 + 2, y, X0 + 26, y + 6, a,
                      text_sym(b, C_TEXT, False, u"Times New Roman"), 1, 1)
         add_text(gc, X0 + 29, y, X1, y + 6, label, text_sym(7.6, C_TEXT), 0, 1)
-        y -= 14.6
-    add_line(gc, X0, y + 8, X1, y + 8, line_sym(C_TEXT, 0.4))
+        y -= 13.6
+    add_line(gc, X0, y + 7, X1, y + 7, line_sym(C_TEXT, 0.4))
 
 
 def draw_scale(gc):
@@ -384,13 +403,16 @@ def main():
     purge(gc)
 
     import json, io
-    ch = json.load(io.open(os.path.join(PKG, u"制图建议.json"),
-                           encoding="utf-8"))["chart"]
+    cfg = json.load(io.open(os.path.join(PKG, u"制图建议.json"),
+                            encoding="utf-8"))
+    ch = cfg["chart"]
+    present = set(cfg.get("legend_types") or [])
+    sides = set(cfg.get("buoy_sides") or [])
 
     draw_frame(gc)
-    draw_title(gc, ch["chart_no"])
+    draw_title(gc, ch["chart_no"], ch.get("title"))
     draw_notes(gc)
-    draw_legend(gc)
+    draw_legend(gc, present, sides)
     draw_scale(gc)
     draw_north(gc)
     log(u"版面元素绘制完成")

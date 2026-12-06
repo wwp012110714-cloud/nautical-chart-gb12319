@@ -241,6 +241,13 @@ def build_advice(model, layers, sym_files):
             "extent_wgs84": [config.BBOX["lon_min"], config.BBOX["lat_min"],
                              config.BBOX["lon_max"], config.BBOX["lat_max"]],
         },
+        # 图例只列本图实际出现的符号: 供 arcgis/layout_ao.py 过滤图例条目
+        "legend_types": sorted({
+            f["type"] for f in (model["aids"] + model.get("derived", [])
+                                + model.get("demo", []))}),
+        "buoy_sides": sorted({
+            f.get("attrs", {}).get("side") for f in model["aids"]
+            if f["type"] == "buoy_lateral"} - {None}),
         "scale_advice": (
             f"1:{config.CHART['scale_denom']:,} 港湾图制图决策: "
             "障碍物与助航标志全部保留(航行安全优先, 不做取舍); "

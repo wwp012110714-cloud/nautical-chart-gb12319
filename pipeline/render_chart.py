@@ -28,6 +28,7 @@ from matplotlib.collections import LineCollection
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
 import gb12319 as gb
+import legend as legend_mod
 
 M_PER_DEG = gb.EARTH_M_PER_DEG
 
@@ -375,8 +376,55 @@ def render(model, out_prefix):
          "本图不得用于航海!", 3.4, size=0.95, color="#B00000")
 
     # ---- 图例(标题栏右侧, 独立 inset 坐标系避免被图面要素压盖) ----
+    # 图例只列本图实际出现的符号(见 legend.py): 图幅内没有的要素类型不写
+    present = legend_mod.present_types(
+        model["aids"] + model.get("derived", []) + model.get("demo", []))
+    sides = {f.get("attrs", {}).get("side")
+             for f in model["aids"] if f["type"] == "buoy_lateral"}
+    PT_DRAW = {
+        "rock_exposed": gb.rock_exposed,
+        "rock_drying": lambda a, s, x, y: gb.rock_drying(a, s, x, y, 1.8),
+        "rock_awash": gb.rock_awash, "rock_covered": gb.rock_covered,
+        "wreck_dangerous": gb.wreck_dangerous,
+        "wreck_known_depth": lambda a, s, x, y: gb.wreck_known_depth(a, s, x, y, 12),
+        "wreck_superstructure": gb.wreck_superstructure,
+        "lighthouse": gb.lighthouse, "beacon": gb.beacon,
+        "beacon_special": gb.buoy_special, "virtual_aton": gb.virtual_aton,
+        "seamark_other": gb.anchor_symbol, "wind_farm": gb.wind_turbine,
+    }
+    PT_LABEL = {"lighthouse": "灯塔", "beacon": "灯桩", "beacon_special": "专用标",
+                "virtual_aton": "AIS虚拟航标", "seamark_other": "其他海图标志",
+                "wreck_superstructure": "沉船(干出)", "wind_farm": "风力涡轮机",
+                "rock_exposed": "明礁(屿)", "rock_drying": "干出礁",
+                "rock_awash": "适淹礁", "rock_covered": "暗礁(危险)",
+                "wreck_dangerous": "沉船(危险)",
+                "wreck_known_depth": "沉船(已知深度)"}
+    pt_items = []
+    for t, _icon, default_label in legend_mod.POINT_SPEC:
+        if t not in present:
+            continue
+        if t == "buoy_lateral":          # 左/右两种标形都在图例里分列
+            if "port" in sides or not sides:
+                pt_items.append((lambda a, s, x, y: gb.buoy_lateral(
+                    a, s, x, y, "port"), "左侧标(红)"))
+            if "starboard" in sides or not sides:
+                pt_items.append((lambda a, s, x, y: gb.buoy_lateral(
+                    a, s, x, y, "starboard"), "右侧标(绿)"))
+            continue
+        fn = PT_DRAW.get(t)
+        if fn is None:
+            continue
+        pt_items.append((fn, PT_LABEL.get(t, default_label)))
+
+    LN_LABEL = {"pipeline": "海底管线", "restricted_area": "禁锚区/界线",
+                "deep_channel": "深水航道(示意)", "shoal": "浅滩 <5m",
+                "anchorage": "锚地界线"}
+    ln_items = [t for t, _s, _l in legend_mod.AREA_SPEC if t in present]
+    n_rows_pt = max(1, (len(pt_items) + 1) // 2)
+
     lg_x = tb_x + tb_w + st.mm2deg(5)
-    lg_w, lg_h = 74.0, 56.0
+    lg_w = 74.0
+    lg_h = max(40.0, 10.5 + n_rows_pt * 6.0 + 1.5 + len(ln_items) * 5.4 + 3.0)
     ax.add_patch(Rectangle((lg_x, tb_y), st.mm2deg(lg_w), st.mm2deg(lg_h),
                            fc="white", ec="black", lw=1.2, zorder=35))
     lg_mm_x = mL + (lg_x - x0) / st.mm2deg(1.0)     # 图例框左下角(纸面毫米)
@@ -406,48 +454,33 @@ def render(model, out_prefix):
     lgs.text(4, lg_h - 4.5, "图  例", fontsize=lst.pt(1.8), fontweight="bold",
              fontfamily=st.font, ha="left", va="center")
 
-    items_left = [
-        (lambda x, y: gb.rock_exposed(lgs, lst, x, y), "明礁(屿)"),
-        (lambda x, y: gb.rock_drying(lgs, lst, x, y, 1.8), "干出礁"),
-        (lambda x, y: gb.rock_awash(lgs, lst, x, y), "适淹礁"),
-        (lambda x, y: gb.rock_covered(lgs, lst, x, y), "暗礁(危险)"),
-        (lambda x, y: gb.wreck_dangerous(lgs, lst, x, y), "沉船(危险)"),
-        (lambda x, y: gb.wreck_known_depth(lgs, lst, x, y, 12), "沉船(已知深度)"),
-    ]
-    items_right = [
-        (lambda x, y: gb.lighthouse(lgs, lst, x, y), "灯塔"),
-        (lambda x, y: gb.beacon(lgs, lst, x, y), "灯桩"),
-        (lambda x, y: gb.buoy_lateral(lgs, lst, x, y, "port"), "左侧标(红)"),
-        (lambda x, y: gb.buoy_lateral(lgs, lst, x, y, "starboard"), "右侧标(绿)"),
-        (lambda x, y: gb.virtual_aton(lgs, lst, x, y), "AIS虚拟航标"),
-        (lambda x, y: gb.wind_turbine(lgs, lst, x, y), "风力涡轮机"),
-    ]
-    for col, items in ((0, items_left), (1, items_right)):
-        yy = lg_h - 10.5
-        for fn, label in items:
-            sx = 5.5 + col * 36
-            fn(sx, yy)
-            lgs.text(sx + 5.5, yy, label, fontsize=lst.pt(1.05),
-                     fontfamily=st.font, ha="left", va="center")
-            yy -= 6.0
-    # 线状图例
-    ly = lg_h - 44.4
-    lgs.plot([5, 12], [ly, ly], color="black", lw=1.4)
-    lgs.text(14, ly, "海底管线", fontsize=lst.pt(1.05), fontfamily=st.font,
-             va="center")
-    lgs.plot([39, 46], [ly, ly], color=gb.MAGENTA, lw=1.0, ls=(0, (4, 2)))
-    lgs.text(48, ly, "禁锚区/界线", fontsize=lst.pt(1.05), fontfamily=st.font,
-             va="center")
-    # 派生素材图例(深水航道中轴 / 浅滩)
-    ly2 = ly - 5.4
-    lgs.plot([5, 12], [ly2, ly2], color=gb.MAGENTA, lw=1.8,
-             ls=(0, (6, 2, 1.2, 2)))
-    lgs.text(14, ly2, "深水航道(示意)", fontsize=lst.pt(1.05),
-             fontfamily=st.font, va="center")
-    lgs.add_patch(Rectangle((39, ly2 - 1.1), 7, 2.2, fc="none", ec="#5A7A96",
-                            lw=0.45, ls=(0, (1, 1.6)), hatch="...."))
-    lgs.text(48, ly2, "浅滩 <5m", fontsize=lst.pt(1.05), fontfamily=st.font,
-             va="center")
+    for i, (fn, label) in enumerate(pt_items):
+        col, row = divmod(i, n_rows_pt)      # 先填满左列, 再填右列
+        sx = 5.5 + col * 36
+        yy = lg_h - 10.5 - row * 6.0
+        fn(lgs, lst, sx, yy)
+        lgs.text(sx + 5.5, yy, label, fontsize=lst.pt(1.05),
+                 fontfamily=st.font, ha="left", va="center")
+
+    # 线/面状图例(只画本图有的)
+    y = lg_h - 10.5 - (n_rows_pt - 1) * 6.0 - 5.4
+    for t in ln_items:
+        if t == "pipeline":
+            lgs.plot([5, 12], [y, y], color="black", lw=1.4)
+        elif t == "restricted_area":
+            lgs.plot([5, 12], [y, y], color=gb.MAGENTA, lw=1.0, ls=(0, (4, 2)))
+        elif t == "deep_channel":
+            lgs.plot([5, 12], [y, y], color=gb.MAGENTA, lw=1.8,
+                     ls=(0, (6, 2, 1.2, 2)))
+        elif t == "shoal":
+            lgs.add_patch(Rectangle((5, y - 1.1), 7, 2.2, fc="none",
+                                    ec="#5A7A96", lw=0.45,
+                                    ls=(0, (1, 1.6)), hatch="...."))
+        elif t == "anchorage":
+            lgs.plot([5, 12], [y, y], color=gb.MAGENTA, lw=0.8, ls=(0, (2, 2)))
+        lgs.text(14, y, LN_LABEL[t], fontsize=lst.pt(1.05),
+                 fontfamily=st.font, va="center")
+        y -= 5.4
 
     # ---- 比例尺(图廓外下方) ----
     bar_km = 5
