@@ -146,8 +146,9 @@ def g17_legend(model, add):
         return
 
     # 网页里每个图例行都以 class="lg-row" 开头, 末尾两条是分层设色与安全等深线
-    n_rows = web.count('class="lg-row"')
-    expect = pt_n + len(ar_items) + 2
+    n_qc = web.count('class="lg-row qc-row"')
+    n_rows = web.count('class="lg-row"') + n_qc
+    expect = pt_n + len(ar_items) + 2 + n_qc
     # 只在图例面板内找"本图没有的符号", 避免正文/提示语误判
     i = web.find('id="legend"')
     panel = web[i: i + web[i:].find("\n</div>")] if i >= 0 else ""
@@ -199,12 +200,29 @@ def g18_identity(model, add):
         except Exception as e:                       # noqa: BLE001
             problems.append(f"制图建议.json 读取失败: {e}")
 
-    detail = f"图名 {title} / 图号 {no} / 图种 {ctype or '未声明'}"
+    # 规格单一真相源: 渲染端代码里不得再出现图名/图号字面量
+    # (spec.py 的 DEFAULTS 是合法兜底, 不参与扫描)
+    hard = []
+    for rel in ("pipeline/make_webmap.py", "pipeline/render_chart.py",
+                "pipeline/arcgis_bridge.py", "arcgis/layout_ao.py",
+                "arcgis/finalize_extent.py"):
+        src = _read(os.path.join(config.ROOT, rel))
+        if not src:
+            continue
+        if "GBW-DEMO-001" in src:
+            hard.append(f"{rel}: 图号演示占位")
+        if title and ('"' + title + '"' in src or "u'" + title + "'" in src
+                      or "'" + title + "'" in src or 'u"' + title + '"' in src):
+            hard.append(f"{rel}: 图名字面量")
+    problems.extend(hard)
+
+    detail = (f"图名 {title} / 图号 {no} / 图种 {ctype or '未声明'}; "
+              f"规格源 data/spec.json")
     if problems:
         add("G18", "图名图号一致性", "FAIL", "; ".join(problems), detail)
     else:
         add("G18", "图名图号一致性", "PASS",
-            "图名图号取自任务书, 静态图/网页/ArcGIS 三端一致", detail)
+            "图名图号来自 spec.json 单一真相源, 三端一致且无硬编码", detail)
 
 
 def png_ratio(path):

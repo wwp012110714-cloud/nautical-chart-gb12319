@@ -7,6 +7,7 @@ GB 12319 海图制图工作流 —— 全局配置
 投影:   墨卡托 (Mercator) —— GB 12319 海图惯用投影，等角航线为直线
 """
 import os
+import sys
 
 # ---------- 项目路径 ----------
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,67 +25,23 @@ FONT_PATH = next((p for p in _FONT_CANDIDATES if p and os.path.exists(p)), "")
 for d in (DATA_DIR, CACHE_DIR, OUTPUT_DIR):
     os.makedirs(d, exist_ok=True)
 
-# ---------- 阶段⓪ 制图任务书(data/brief.json) ----------
-# 存在则覆盖下方默认图幅/图名/比例尺/安全水深 —— 先跑 new_chart.py 再出图
-BRIEF = None
-_brief_path = os.path.join(DATA_DIR, "brief.json")
-if os.path.exists(_brief_path):
-    import json as _json
-    with open(_brief_path, encoding="utf-8") as _f:
-        BRIEF = _json.load(_f)
+# ---------- 阶段⓪ 制图规格(单一真相源 data/spec.json) ----------
+# brief.json -> spec.py 编译 -> spec.json; 所有渲染端只读 spec,
+# 不再在 config / layout_ao / make_webmap 里各写一份图名图号。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import spec as _spec
 
-# ---------- 图幅范围 (演示图幅: 舟山岱山海域 长涂港附近) ----------
-# 注意: 海域真实, 水深/岸线为公开数据; 碍航物/航标为演示要素(模拟航保通告解析结果)
-BBOX = {
-    "lat_min": 30.170,
-    "lat_max": 30.270,
-    "lon_min": 122.060,
-    "lon_max": 122.240,
-}
+SPEC = _spec.load()
+BRIEF = _spec.load_brief()
 
-# ---------- 图廓与比例尺 ----------
-CHART = {
-    "title": "岱山长涂港及附近水域",          # 图名
-    "chart_no": "GBW-DEMO-001",               # 图号(演示)
-    "edition": "第一版 2026-12",              # 版次
-    "scale_denom": 50000,                     # 比例尺分母 1:50000
-    "projection": "墨卡托",
-    "crs_note": "2000国家大地坐标系(航海用途等同WGS-84)",
-    "sounding_datum": "理论最低潮面",          # 深度基准 —— GB 12319 强制声明项
-    "height_datum": "1985国家高程基准",        # 高程基准 —— GB 12319 强制声明项
-    "unit": "米",
-    "grid_interval_min": 2,                   # 经纬网间隔(分)
-    "safety_depth_m": 5.0,                    # 安全等深线深度(依船吃水定)
-    "chart_type": "港湾图",                    # 图种(任务书 chart_type, 用于图名一致性校验)
-    "draft_m": None,                          # 设计船吃水(任务书给出时用于核安全水深)
-}
+# 图幅范围 / 图廓参数均来自规格
+BBOX = SPEC["bbox"]
+CHART = SPEC["chart"]
+DEMO_FEATURES_ENABLED = SPEC["include_demo_features"]
 
-# ---------- 磁要素 (演示值) ----------
-MAGNETIC = {
-    "variation": "磁差 4°30′西",              # 磁差
-    "annual_change": "年差约 6′东",           # 年差
-    "year": 2026,
-}
-
-# ---------- 潮信表 (演示值) ----------
-TIDES = [
-    ("平均高潮面", "3.8 m"),
-    ("平均低潮面", "1.2 m"),
-    ("平均海面", "2.5 m"),
-    ("理论最低潮面", "0.0 m (深度基准)"),
-]
-
-# 任务书覆盖(没有任务书则用上方演示默认值: 岱山长涂港演示图幅)
-DEMO_FEATURES_ENABLED = True
-if BRIEF:
-    BBOX.update(BRIEF.get("bbox", {}))
-    for _k in ("title", "chart_no", "scale_denom", "safety_depth_m", "edition",
-               "chart_type", "draft_m"):
-        if BRIEF.get(_k) is not None:
-            CHART[_k] = BRIEF[_k]
-    DEMO_FEATURES_ENABLED = bool(BRIEF.get("include_demo_features", False))
-    if BRIEF.get("place"):
-        CHART["title"] = BRIEF.get("title") or (BRIEF["place"] + "及附近水域")
+# ---------- 磁要素 / 潮信表 (来自规格常量) ----------
+MAGNETIC = SPEC["magnetic"]
+TIDES = [tuple(x) for x in SPEC["tides"]]
 
 # ---------- GB 12319-2022 图式视觉规范 ----------
 STYLE = {

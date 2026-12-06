@@ -1,0 +1,54 @@
+{
+  "source_chart": "GBW-20261206-1114",
+  "spec_hash": "756022d2a9654865",
+  "tiles": [
+    {
+      "id": "1-1",
+      "chart_no": "GBW-20261206-1114-11",
+      "bbox": {
+        "lon_min": 121.46,
+        "lon_max": 121.615,
+        "lat_min": 31.39,
+        "lat_max": 31.46
+      },
+      "features": 30,
+      "file": "output\\atlas\\tiles\\分幅-1-1.geojson"
+    },
+    {
+      "id": "1-2",
+      "chart_no": "GBW-20261206-1114-12",
+      "bbox": {
+        "lon_min": 121.615,
+        "lon_max": 121.77,
+        "lat_min": 31.39,
+        "lat_max": 31.46
+      },
+      "features": 29,
+      "file": "output\\atlas\\tiles\\分幅-1-2.geojson"
+    },
+    {
+      "id": "2-1",
+      "chart_no": "GBW-20261206-1114-21",
+      "bbox": {
+        "lon_min": 121.46,
+        "lon_max": 121.615,
+        "lat_min": 31.32,
+        "lat_max": 31.39
+      },
+      "features": 27,
+      "file": "output\\atlas\\tiles\\分幅-2-1.geojson"
+    },
+    {
+      "id": "2-2",
+      "chart_no": "GBW-20261206-1114-22",
+      "bbox": {
+        "lon_min": 121.615,
+        "lon_max": 121.77,
+        "lat_min": 31.32,
+        "lat_max": 31.39
+      },
+      "features": 36,
+      "file": "output\\atlas\\tiles\\分幅-2-2.geojson"
+    }
+  ]
+}

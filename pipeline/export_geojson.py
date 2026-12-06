@@ -52,6 +52,11 @@ def feat(f):
         "type": f["type"],
         "name": f.get("attrs", {}).get("name", ""),
         "source": f.get("source", ""),
+        "confidence": f.get("confidence", ""),
+        "data_quality": ("低精度示意, 不得用于航海"
+                         if f.get("confidence") == "low" else
+                         "公开数据, 非官方测绘"
+                         if f.get("confidence") in ("medium", "demo") else ""),
         "attrs": f.get("attrs", {}),
     }
     g = f["geom"]
@@ -118,7 +123,9 @@ def main():
                                   "depth_m": s["depth"],
                                   "reliable": s["reliable"],
                                   "special": s.get("special", False),
-                                  "source": "GEBCO 2020"}}
+                                  "source": "GEBCO 2020",
+                                  "confidence": "low",
+                                  "data_quality": "低精度示意, 不得用于航海"}}
                   for s in model["soundings"]]}
     p2 = os.path.join(config.OUTPUT_DIR, "chart_soundings.geojson")
     json.dump(snd_fc, open(p2, "w", encoding="utf-8"), ensure_ascii=False)

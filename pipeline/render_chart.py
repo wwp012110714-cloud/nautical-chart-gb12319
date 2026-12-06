@@ -372,6 +372,13 @@ def render(model, out_prefix):
          "航标 OpenSeaMap/海事通告", 3.4, size=0.95)
     line("水深注记: 斜体为实测水深, 直体为深度不准确; 加点者为特殊水深",
          3.2, size=0.95)
+    dq = model.get("meta", {}).get("data_quality", {})
+    qsum = dq.get("levels", {})
+    if qsum:
+        line("资料精度: 公开矢量 %d / 低精度示意 %d / 演示 %d 项; "
+             "GEBCO 约450m网格仅作示意"
+             % (qsum.get("medium", 0), qsum.get("low", 0),
+                qsum.get("demo", 0)), 3.2, size=0.9, color="#B00000")
     line("深水航道中轴/浅滩范围/管线禁锚区由公开数据派生推断, 非实测; "
          "本图不得用于航海!", 3.4, size=0.95, color="#B00000")
 

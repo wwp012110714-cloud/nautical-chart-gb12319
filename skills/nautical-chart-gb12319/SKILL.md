@@ -55,6 +55,24 @@ python pipeline/run_all.py                       # 按现有任务书出图
 | ⑦ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/PNG + `海图工程.mxd`(自动调本地 ArcMap 跑四阶段; 无环境跳过) | `arcgis/check_mxd.py`: 比例尺 1:50 000 / 图框 589×312 mm |
 | ⑧ 动态海图 | `make_webmap.py` | features.json + ArcMap底图.png | webmap.html(基于 ArcMap 成图的动态海图; 无底图回退矢量模式) | 无头浏览器截图验证 |
 | ⑨ 终检 | `qa_check.py --strict` | 全部产物 | 质检报告(覆盖 png/webmap/mxd) | 有 FAIL 直接中止流程 |
+
+### 流程优化与 AI 工作台(2026-12 增补)
+
+- **规格唯一真相源**: `spec.py` 把 `brief.json` 编译为 `data/spec.json`, 图名/图号/
+  吃水只在这里定义; 渲染端不得写死(G18 检查)。用户反馈经工作台写回 brief 后
+  会自动重编译规格。
+- **落盘前断言**: `build_features.py` 写 `features.json` 前先跑
+  `preflight_gates.py`(G6/G12/G16/G17/G18), FAIL 直接中止, 不污染后续阶段。
+- **置信度**: `confidence.py` 给每个要素打 `high/medium/low/demo`, 图例/图廓/
+  GeoJSON/制图建议均显示资料精度; GEBCO 450m 明确标为低精度示意。
+- **增量重跑**: `run_all.py --incremental` 用 `stage_cache.py` 的输入哈希跳过
+  未变阶段。
+- **AI 工作台**: `python workbench/server.py --port 8765` 后浏览器打开。
+  实时进度/日志/异常 + 阶段成果汇报 + 三个检查点(确认/改规格/补反馈/重试)。
+- **网页验收模式**: `qa_overlay.py` 把落陆水深点与无效岸线画红, 其余判定列面板。
+- **图库接边**: `atlas.py --grid 2x2` 生成多分幅与接边检查报告。
+
+详细说明见 `docs/08-流程优化与AI工作台.md`。
 | ⑩ 交付打包 | `package_delivery.py --dest` | output/ | 交付文件夹 + 交付说明.txt | MD5 比对 + G20 数据源自检 |
 
 ## ⑦ ArcMap 本地出图(四阶段, 顺序不能换)

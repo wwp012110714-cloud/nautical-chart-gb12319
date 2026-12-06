@@ -15,6 +15,12 @@ output/arcgis/ArcMap底图.png*
 
 # 制图任务书(用户输入, 不入库)
 data/brief.json
+# 本机增量重跑缓存(可从脚本重新生成, 不入库)
+data/stage_cache.json
+# 工作台用户反馈(本机交互记录, 不入库)
+workbench/feedback.json
+# 失败现场快照(可能含本机路径与调试数据, 不入库)
+failures/
 
 # 可再生产物(只保留样例图与 webmap.html 供直接下载)
 output/*.svg

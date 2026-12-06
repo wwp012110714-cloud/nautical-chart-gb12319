@@ -144,6 +144,9 @@ html,body{margin:0;height:100%;font-family:var(--sans);background:var(--abyss);
 .lg-row img{width:22px;height:22px;flex:none}
 .lg-swatch{width:14px;height:14px;border-radius:50%;flex:none;
   border:1.2px solid rgba(23,34,43,.35)}
+.qc-row{margin-top:6px;padding-top:6px;border-top:1px dashed #c8d0d6}
+.qc-list{display:flex;flex-wrap:wrap;gap:4px}
+.qc{font-size:10px;border:1px solid;border-radius:8px;padding:0 5px}
 
 /* 图层开关 */
 #layers{left:18px;bottom:calc(18px + 318px);padding:11px 13px;display:flex;
@@ -211,6 +214,17 @@ body.z-high .mk .glow{display:block}
 @media (prefers-reduced-motion:reduce){
   #loader .l-bar i{animation:none;width:100%}
 }
+
+#qa-panel{right:18px;top:18px;width:290px;max-height:calc(100vh - 290px);
+  overflow-y:auto;display:none}
+#qa-panel h2{font-family:var(--serif);font-size:14px;margin:0 0 8px;color:var(--ink)}
+.qa-item{padding:6px 0;border-bottom:1px dashed #d6dde2;font-size:11.5px}
+.qa-item b{font-size:10px;padding:1px 6px;border-radius:8px;margin-right:4px}
+.qa-FAIL b{background:#cf222e;color:#fff}
+.qa-WARN b{background:#9a6700;color:#fff}
+.qa-item .msg{color:#3a4650;line-height:1.4}
+.qa-item .det{color:#8b949e;font-size:10px;margin-top:2px}
+
 </style>
 </head>
 <body>
@@ -228,6 +242,7 @@ body.z-high .mk .glow{display:block}
     <dt>高程基准</dt><dd>1985国家高程基准</dd>
     <dt>磁差</dt><dd>4°30′西 (2026) · 年差约6′东</dd>
     <dt>资料</dt><dd>GEBCO 2020 / OpenStreetMap(ODbL) / OpenSeaMap</dd>
+    <dt>资料精度</dt><dd>资料精度声明: 岸线/航标来自 OSM/OpenSeaMap(公开矢量, 非官方测绘); 水深与等深线来自 GEBCO 网格(约 450 m), 在 1:50 000 图上仅作示意; 图中派生要素为推断结果。本图为作业演示, 不得用于航海。</dd>
   </dl>
 </div>
 
@@ -252,7 +267,16 @@ body.z-high .mk .glow{display:block}
   <button class="chip" data-layer="hazards" aria-pressed="true">碍航物</button>
   <button class="chip" data-layer="aids" aria-pressed="true">助航标志</button>
   <button class="chip" data-layer="areas" aria-pressed="true">界线设施</button>
+  <button class="chip" data-layer="qa" aria-pressed="false">验收模式</button>
+
 </div>
+
+
+<div class="panel paper" id="qa-panel">
+  <h2>验收模式 · 质检判定</h2>
+  <div id="qa-list"></div>
+</div>
+
 
 <div class="panel paper" id="legend">
   <h2>图例</h2>
@@ -270,6 +294,7 @@ body.z-high .mk .glow{display:block}
   <div class="lg-row"><span class="lg-swatch" style="width:22px;height:8px;border-radius:2px;border:1.4px dashed #B00080;background:transparent"></span><span>禁锚区(管线保护区)</span></div>
   <div class="lg-row"><span class="lg-swatch" style="background:#A9CFE4"></span><span>深度分层 0-2 / 2-5 / 5-10 / 10-20 / &gt;20 m</span></div>
   <div class="lg-row"><span class="lg-swatch" style="background:#0050A0;width:22px;height:5px;border-radius:2px"></span><span>安全等深线 9.5 m</span></div>
+  <div class="lg-row qc-row"><span>资料精度</span><span class="qc-list"><span class="qc" style="border-color:#9a6700;color:#9a6700">公开矢量 57</span><span class="qc" style="border-color:#cf222e;color:#cf222e">低精度示意 831</span></span></div>
 </div>
 
 <svg id="compass" viewBox="0 0 100 100" aria-label="罗经花">
@@ -465,6 +490,25 @@ document.getElementById('tide-play').addEventListener('click', function(){
   tideAnim = requestAnimationFrame(step);
 });
 
+
+/* 验收模式: 把质检判定叠加到图上 */
+const QA = {"qa_land_soundings": {"type": "FeatureCollection", "name": "落陆水深点", "features": []}, "qa_invalid_rings": {"type": "FeatureCollection", "name": "无效岸线环", "features": []}};
+const QA_ISSUES = [{"id": "G15", "level": "WARN", "name": "数据精度 vs 比例尺", "message": "GEBCO 分辨率约 450m, 用于 1:50,000 港湾图仅供作业演示; 正式出版须使用海道测量实测数据(GB 12327《海道测量规范》)", "detail": ""}];
+(function () {
+  const list = document.getElementById('qa-list');
+  if (list && QA_ISSUES && QA_ISSUES.length) {
+    list.innerHTML = QA_ISSUES.map(i =>
+      '<div class="qa-item qa-' + i.level + '"><b>' + i.level + '</b>' +
+      i.id + ' ' + i.name + '<div class="msg">' + i.message + '</div>' +
+      (i.detail ? '<div class="det">' + i.detail + '</div>' : '') + '</div>'
+    ).join('');
+  } else if (list) {
+    list.innerHTML = '<div class="qa-item"><div class="msg">' +
+      '当前质检无 FAIL / WARN 项。</div></div>';
+  }
+})();
+
+
 /* 图层开关 */
 const togglers = {
   soundings: (on) => ['snd-dot','snd-label'].forEach(
@@ -477,7 +521,14 @@ const togglers = {
   hazards: (on) => markers.filter(m => m.group === 'haz').forEach(
     m => m.el.style.display = on ? '' : 'none'),
   aids: (on) => markers.filter(m => m.group === 'aid').forEach(
-    m => m.el.style.display = on ? '' : 'none')
+    m => m.el.style.display = on ? '' : 'none'),
+  qa: (on) => {
+    document.getElementById('qa-panel').style.display = on ? '' : 'none';
+    ['qa-land-soundings','qa-invalid-rings'].forEach(id => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility',
+        on ? 'visible' : 'none');
+    });
+  }
 };
 document.querySelectorAll('.chip').forEach(chip => {
   chip.addEventListener('click', () => {
@@ -506,6 +557,7 @@ map.on('load', () => {
   try {
   const add = (id, data) => map.addSource(id, { type:'geojson', data });
   for (const k of Object.keys(DATA)) add(k, DATA[k]);
+  if (QA) for (const k of Object.keys(QA)) add(k, QA[k]);
 
   // —— ArcMap 成图底图模式: 专业图面来自 ArcGIS, 动态要素矢量叠加 ——
   if (BASE_IMG) {
@@ -581,6 +633,17 @@ map.on('load', () => {
       if (chip) chip.style.display = 'none';
     });
   }
+
+  // 验收层: 默认隐藏, 点"验收模式"才显示
+  map.addLayer({id:'qa-land-soundings', type:'circle',
+    source:'qa_land_soundings',
+    paint:{'circle-radius':7, 'circle-color':'#E02424',
+      'circle-stroke-width':2, 'circle-stroke-color':'#fff'}});
+  map.addLayer({id:'qa-invalid-rings', type:'line',
+    source:'qa_invalid_rings',
+    paint:{'line-color':'#E02424', 'line-width':3, 'line-dasharray':[2,1]}});
+  ['qa-land-soundings','qa-invalid-rings'].forEach(id =>
+    map.setLayoutProperty(id, 'visibility', 'none'));
 
   DATA.hazards.features.forEach(f => makeMarker(f, 'haz'));
   DATA.aids.features.forEach(f => makeMarker(f, 'aid'));

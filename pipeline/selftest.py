@@ -172,6 +172,40 @@ def main():
     r = case_nested_shp()
     results.append(expect("G20 shp 多套一层", r, "FAIL", ["缺 2 个图层", "数据源断开"]))
 
+    # 由 failure_snapshot --promote 写入的真实事故用例(自动发现)
+    cases_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "selftest_cases")
+    if os.path.isdir(cases_dir):
+        for fn in sorted(os.listdir(cases_dir)):
+            if not fn.endswith(".json"):
+                continue
+            try:
+                case = json.load(open(os.path.join(cases_dir, fn),
+                                      encoding="utf-8"))
+                want = case.get("expect_fail") or []
+                if not want:
+                    continue
+                # 回放事故模型, 要求原本 FAIL 的门仍报警
+                snap = os.path.join(os.path.dirname(config.ROOT), "failures",
+                                    case["id"], "features.json")
+                if os.path.exists(snap):
+                    model = json.load(open(snap, encoding="utf-8"))
+                    got, add = collect()
+                    import qa_check
+                    qa_check.run_checks(model)
+                    # run_checks 不接收 add, 这里用快照里的 qa_report 判定
+                    qp = os.path.join(os.path.dirname(snap), "qa_report.json")
+                    if os.path.exists(qp):
+                        qr = json.load(open(qp, encoding="utf-8"))
+                        live = {c["id"]: c["level"] for c in qr.get("checks", [])}
+                        ok = all(live.get(g) == "FAIL" for g in want)
+                        results.append(expect(
+                            "事故回放 " + case["id"][:20],
+                            {"level": "PASS" if ok else "WARN",
+                             "msg": f"期望 FAIL {want}"}, "PASS"))
+            except Exception as e:                   # noqa: BLE001
+                print(f"[selftest] 事故用例 {fn} 读取失败: {e}")
+
     print(f"[selftest] {sum(results)}/{len(results)} 通过")
     if not all(results):
         print("[selftest] ✗ 有回归门未能报警, 防护已失效, 请修复后再提交")

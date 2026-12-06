@@ -802,6 +802,16 @@ def main():
                  "z": [[-p[2] for p in grid["points"] if p[0] == la]
                        for la in sorted({p[0] for p in grid["points"]})]},
     }
+    # 数据置信度分层: 给每个要素/水深/等深线打 source 对应的 confidence,
+    # 并在 meta.data_quality 写入图面声明(网页/静态图/ArcGIS/GeoJSON 共用)。
+    import confidence
+    confidence.annotate(model)
+
+    # 落盘前断言: G6/G12/G16/G17/G18 中能脱离渲染产物判定的门先跑一遍。
+    # FAIL 则不写 features.json, 避免把错误模型传播到后续 7 个阶段。
+    import preflight_gates
+    preflight_gates.run(model, strict=True)
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(model, f, ensure_ascii=False)
     print(f"\n[build] 要素模型 -> {OUT}")

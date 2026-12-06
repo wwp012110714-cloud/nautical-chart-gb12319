@@ -30,6 +30,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
 import gb12319 as gb
 import legend as legend_mod
+import confidence as conf_mod
+import qa_overlay as qa_mod
 
 LEVELS = [-500, 0, 2, 5, 10, 20, 500]
 BAND_COLORS = {1: "#A9CFE4", 2: "#C3DDEE", 3: "#DAEAF3",
@@ -435,6 +437,9 @@ html,body{margin:0;height:100%;font-family:var(--sans);background:var(--abyss);
 .lg-row img{width:22px;height:22px;flex:none}
 .lg-swatch{width:14px;height:14px;border-radius:50%;flex:none;
   border:1.2px solid rgba(23,34,43,.35)}
+.qc-row{margin-top:6px;padding-top:6px;border-top:1px dashed #c8d0d6}
+.qc-list{display:flex;flex-wrap:wrap;gap:4px}
+.qc{font-size:10px;border:1px solid;border-radius:8px;padding:0 5px}
 
 /* 图层开关 */
 #layers{left:18px;bottom:calc(18px + 318px);padding:11px 13px;display:flex;
@@ -502,6 +507,7 @@ body.z-high .mk .glow{display:block}
 @media (prefers-reduced-motion:reduce){
   #loader .l-bar i{animation:none;width:100%}
 }
+__QA_CSS__
 </style>
 </head>
 <body>
@@ -519,6 +525,7 @@ body.z-high .mk .glow{display:block}
     <dt>高程基准</dt><dd>__HEIGHT_DATUM__</dd>
     <dt>磁差</dt><dd>4°30′西 (2026) · 年差约6′东</dd>
     <dt>资料</dt><dd>GEBCO 2020 / OpenStreetMap(ODbL) / OpenSeaMap</dd>
+    <dt>资料精度</dt><dd>__QUALITY_NOTE__</dd>
   </dl>
 </div>
 
@@ -543,7 +550,10 @@ body.z-high .mk .glow{display:block}
   <button class="chip" data-layer="hazards" aria-pressed="true">碍航物</button>
   <button class="chip" data-layer="aids" aria-pressed="true">助航标志</button>
   <button class="chip" data-layer="areas" aria-pressed="true">界线设施</button>
+__QA_CHIP__
 </div>
+
+__QA_HTML__
 
 <div class="panel paper" id="legend">
   <h2>图例</h2>
@@ -743,6 +753,8 @@ document.getElementById('tide-play').addEventListener('click', function(){
   tideAnim = requestAnimationFrame(step);
 });
 
+__QA_JS__
+
 /* 图层开关 */
 const togglers = {
   soundings: (on) => ['snd-dot','snd-label'].forEach(
@@ -755,7 +767,14 @@ const togglers = {
   hazards: (on) => markers.filter(m => m.group === 'haz').forEach(
     m => m.el.style.display = on ? '' : 'none'),
   aids: (on) => markers.filter(m => m.group === 'aid').forEach(
-    m => m.el.style.display = on ? '' : 'none')
+    m => m.el.style.display = on ? '' : 'none'),
+  qa: (on) => {
+    document.getElementById('qa-panel').style.display = on ? '' : 'none';
+    ['qa-land-soundings','qa-invalid-rings'].forEach(id => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility',
+        on ? 'visible' : 'none');
+    });
+  }
 };
 document.querySelectorAll('.chip').forEach(chip => {
   chip.addEventListener('click', () => {
@@ -784,6 +803,7 @@ map.on('load', () => {
   try {
   const add = (id, data) => map.addSource(id, { type:'geojson', data });
   for (const k of Object.keys(DATA)) add(k, DATA[k]);
+  if (QA) for (const k of Object.keys(QA)) add(k, QA[k]);
 
   // —— ArcMap 成图底图模式: 专业图面来自 ArcGIS, 动态要素矢量叠加 ——
   if (BASE_IMG) {
@@ -860,6 +880,17 @@ map.on('load', () => {
     });
   }
 
+  // 验收层: 默认隐藏, 点"验收模式"才显示
+  map.addLayer({id:'qa-land-soundings', type:'circle',
+    source:'qa_land_soundings',
+    paint:{'circle-radius':7, 'circle-color':'#E02424',
+      'circle-stroke-width':2, 'circle-stroke-color':'#fff'}});
+  map.addLayer({id:'qa-invalid-rings', type:'line',
+    source:'qa_invalid_rings',
+    paint:{'line-color':'#E02424', 'line-width':3, 'line-dasharray':[2,1]}});
+  ['qa-land-soundings','qa-invalid-rings'].forEach(id =>
+    map.setLayoutProperty(id, 'visibility', 'none'));
+
   DATA.hazards.features.forEach(f => makeMarker(f, 'haz'));
   DATA.aids.features.forEach(f => makeMarker(f, 'aid'));
   setTide(parseFloat(tideSlider.value));
@@ -882,7 +913,11 @@ def main():
     b, ch = config.BBOX, config.CHART
     present = legend_mod.present_types(
         model["aids"] + model.get("derived", []) + model.get("demo", []))
+    dq = model.get("meta", {}).get("data_quality")
+    qa_overlay, qa_issues, qa_summary = qa_mod.build(model)
     legend_html = legend_mod.web_rows(present, ch["safety_depth_m"])
+    if dq:
+        legend_html += "\n  " + conf_mod.legend_html(dq)
 
     assets = os.path.join(config.OUTPUT_DIR, "assets")
     ml_js = open(os.path.join(assets, "maplibre-gl.js"), encoding="utf-8").read()
@@ -897,15 +932,23 @@ def main():
                 open(os.path.join(gdir, fname), "rb").read()).decode()
 
     html = (HTML
+            .replace("__QA_CSS__", qa_mod.QA_CSS)
+            .replace("__QA_CHIP__", qa_mod.QA_CHIP)
+            .replace("__QA_HTML__", qa_mod.QA_HTML)
+            .replace("__QA_JS__", qa_mod.QA_JS)
+            .replace("__QA_DATA__", json.dumps(qa_overlay, ensure_ascii=False))
+            .replace("__QA_ISSUES__", json.dumps(qa_issues, ensure_ascii=False))
             .replace("__ML_JS__", ml_js)
             .replace("__ML_CSS__", ml_css)
             .replace("__GLYPHS__", json.dumps(glyphs))
             .replace("__TITLE__", ch["title"])
-            .replace("__CHARTNO__", ch.get("chart_no", "GBW-DEMO-001"))
+            .replace("__CHARTNO__", ch["chart_no"])
             .replace("__LEGEND__", legend_html)
             .replace("__SCALE__", f"{ch['scale_denom']:,}")
             .replace("__SOUNDING_DATUM__", ch["sounding_datum"])
             .replace("__HEIGHT_DATUM__", ch["height_datum"])
+            .replace("__QUALITY_NOTE__", (dq or {}).get(
+                "note", "GEBCO 450 m 网格, 仅供演示"))
             .replace("__SAFETY__", str(ch["safety_depth_m"]))
             .replace("__LONC__", str((b["lon_min"] + b["lon_max"]) / 2))
             .replace("__LATC__", str((b["lat_min"] + b["lat_max"]) / 2))

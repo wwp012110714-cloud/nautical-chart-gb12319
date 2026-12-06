@@ -234,19 +234,19 @@ def draw_frame(gc):
              line_sym(C_TEXT, 0.7))
 
 
-def draw_title(gc, chart_no, title=None):
+def draw_title(gc, chart_no, title=None, place=None, scale=None):
     x0, x1 = 29.0, 618.0
     # 标题区必须在图框底边(MAP_B=160)以下, 否则字会压在图廓线上
-    # 图名取自制图决策书(由 config.py 加载 data/brief.json), 不写死
-    add_text(gc, x0, 141, x1, 155, title or u"吴淞口及长江口南港港湾图",
+    # 图名/图号/比例尺全部取自制图决策书(源自 spec.json), 不写死
+    add_text(gc, x0, 141, x1, 155, title or u"未命名海图",
              text_sym(22, C_TEXT, True), 1, 1)
-    add_text(gc, x0, 131, x1, 140, u"（长江口南港 · 吴淞口 — 横沙西）",
+    add_text(gc, x0, 131, x1, 140, place or u"",
              text_sym(10.5, C_TEXT), 1, 1)
     add_line(gc, x0, 127, x1, 127, line_sym(C_TEXT, 0.5))
 
     rows = [
         (u"图　号", chart_no),
-        (u"比 例 尺", u"1 : 50 000"),
+        (u"比 例 尺", scale or u"1 : 50 000"),
         (u"投　影", u"墨卡托投影（基准纬线 31°23′N）"),
         (u"坐 标 系", u"WGS-84"),
         (u"深度基准", u"理论最低潮面"),
@@ -265,12 +265,24 @@ def draw_title(gc, chart_no, title=None):
              text_sym(13, (176, 0, 0), True), 0, 1)
 
 
-def draw_notes(gc):
+def draw_notes(gc, dq=None):
     x0, x1 = 630.0, 826.0
     y = 190.0
     add_text(gc, x0, y, x1, y + 9, u"制图说明", text_sym(9.0, C_TEXT, True), 0, 1)
     add_line(gc, x0, y - 2, x1, y - 2, line_sym(C_TEXT, 0.4))
-    lines = [
+    lines = []
+    note = (dq or {}).get(u"note")
+    if note:
+        # 按宽度折行, 供图廓内展示(与网页/GeoJSON 同源)
+        note = note.replace(u"; ", u"；")
+        while len(note) > 42:
+            cut = note.rfind(u"；", 0, 43)
+            if cut < 20:
+                cut = 42
+            lines.append(u"　" + note[:cut + 1])
+            note = note[cut + 1:]
+        lines.append(u"　" + note)
+    lines += [
         u"1. 资料来源：水深 GEBCO 2020（约 450 m 网格）；岸线 © OpenStreetMap（ODbL）；",
         u"　  助航标志 OpenSeaMap / 海事通告；AIS 虚拟航标。",
         u"2. 深水航道、浅滩范围、管线禁锚区为公开数据派生要素（GEBCO 网格 / OSM 管线",
@@ -410,8 +422,9 @@ def main():
     sides = set(cfg.get("buoy_sides") or [])
 
     draw_frame(gc)
-    draw_title(gc, ch["chart_no"], ch.get("title"))
-    draw_notes(gc)
+    draw_title(gc, ch["chart_no"], ch.get("title"), ch.get("place"),
+               ch.get("scale"))
+    draw_notes(gc, cfg.get("data_quality"))
     draw_legend(gc, present, sides)
     draw_scale(gc)
     draw_north(gc)

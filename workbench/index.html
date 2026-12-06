@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>海图制图工作流 · AI 工作台</title>
+<style>
+:root{--bg:#f5f7f9;--panel:#fff;--ink:#1b2733;--muted:#6b7784;
+  --line:#dfe5ea;--blue:#185fa5;--teal:#0f6e56;--amber:#9a6700;
+  --red:#cf222e;--sans:"Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--sans);font-size:13px;color:var(--ink);
+  background:var(--bg);line-height:1.55}
+header{background:#102a43;color:#fff;padding:14px 22px;display:flex;
+  align-items:center;gap:18px;flex-wrap:wrap}
+header h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.5px}
+header .meta{font-size:11.5px;opacity:.8}
+.badge{padding:2px 9px;border-radius:10px;font-size:11px;background:#33567a}
+.badge.running{background:#185fa5}.badge.paused{background:#9a6700}
+.badge.done{background:#0f6e56}.badge.failed{background:#cf222e}
+.wrap{display:grid;grid-template-columns:270px 1fr 330px;gap:14px;
+  padding:14px;max-width:1600px;margin:0 auto;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:14px;margin-bottom:12px}
+.panel h2{font-size:13px;margin:0 0 10px;font-weight:600;letter-spacing:.3em;
+  border-bottom:1px solid var(--line);padding-bottom:7px}
+.progress{height:8px;border-radius:5px;background:#e7edf1;overflow:hidden;margin:8px 0}
+.progress>i{display:block;height:100%;background:var(--blue);width:0;
+  transition:width .35s}
+.stage{padding:7px 9px;border-radius:6px;margin:3px 0;font-size:12px;
+  display:flex;gap:7px;align-items:center}
+.stage.ok{background:#eaf6f0}.stage.failed{background:#fdecec}
+.stage.running{background:#e7f0fa}.stage.skipped{background:#f2f4f6;color:var(--muted)}
+.stage .dot{width:7px;height:7px;border-radius:50%;background:#9aa7b2;flex:none}
+.stage.ok .dot{background:var(--teal)}.stage.failed .dot{background:var(--red)}
+.stage.running .dot{background:var(--blue)}
+.stage .t{flex:1}.stage .d{font-size:10.5px;color:var(--muted)}
+button{font-family:inherit;font-size:12px;border:1px solid var(--line);
+  background:#fff;border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--blue)}
+button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+button.warn{background:var(--amber);color:#fff;border-color:var(--amber)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+label{display:block;font-size:11px;color:var(--muted);margin:7px 0 3px}
+input,textarea,select{width:100%;font-family:inherit;font-size:12px;
+  border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
+textarea{min-height:52px;resize:vertical}
+#log{min-height:520px;max-height:560px;overflow-y:auto;font-family:ui-monospace,Consolas,monospace;
+  font-size:11.5px;background:#0f1c2b;color:#cfe0ee;border-radius:7px;
+  padding:10px;line-height:1.5}
+#log div{padding:1px 0;word-break:break-all}
+#log .error{color:#ff8a8a}#log .warn{color:#f0c674}
+.cp{border-left:3px solid var(--amber);background:#fff9ec;padding:10px;
+  border-radius:0 7px 7px 0;margin-bottom:10px}
+.cp h3{font-size:12.5px;margin:0 0 5px}
+.cp p{font-size:11.5px;color:var(--muted);margin:0 0 7px}
+.report{border:1px solid var(--line);border-radius:6px;padding:7px 9px;
+  margin:5px 0;font-size:11.5px}
+.report .name{font-weight:600;color:var(--blue)}
+.report ul{margin:4px 0 0;padding-left:16px;color:var(--muted)}
+.qa{padding:6px 8px;border-radius:5px;margin:4px 0;font-size:11.5px;
+  background:#f7f9fb}
+.qa.warn{background:#fff7e6}.qa.error{background:#fdecec}
+.hidden{display:none}
+@media(max-width:1100px){.wrap{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>海图制图工作流 · AI 工作台</h1>
+  <span class="badge" id="status">idle</span>
+  <span class="meta" id="runmeta">尚未启动</span>
+  <div style="flex:1"></div>
+  <button class="primary" id="btn-start">启动流程</button>
+  <label style="display:inline-flex;align-items:center;gap:4px;margin:0;color:#fff">
+    <input type="checkbox" id="inc" style="width:auto"> 增量
+  </label>
+  <button id="btn-stop" disabled>停止</button>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="panel">
+      <h2>运行进度</h2>
+      <div id="stage-name">未开始</div>
+      <div class="progress"><i id="bar"></i></div>
+      <div class="row"><span id="pct">0%</span><span id="elapsed"></span></div>
+      <div id="stages"></div>
+    </div>
+    <div class="panel">
+      <h2>异常提示</h2>
+      <div id="alerts"><span style="color:var(--muted)">无</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>实时日志</h2>
+    <div id="log"></div>
+  </div>
+
+  <div>
+    <div class="panel" id="cp-panel">
+      <h2>待确认事项</h2>
+      <div id="cp-empty" style="color:var(--muted)">当前无需确认</div>
+      <div id="cp-box" class="hidden">
+        <div class="cp">
+          <h3 id="cp-title"></h3>
+          <p id="cp-desc"></p>
+          <div id="cp-recent"></div>
+        </div>
+        <label>图名</label><input id="f-title">
+        <label>图号</label><input id="f-chart_no">
+        <label>图种</label><input id="f-chart_type">
+        <label>安全水深 (m)</label><input id="f-safety_depth_m" type="number" step="0.1">
+        <label>设计吃水 (m)</label><input id="f-draft_m" type="number" step="0.1">
+        <label>重点要素 / 补充要求</label><textarea id="f-requirements"></textarea>
+        <label>反馈意见(可选)</label><textarea id="f-feedback"
+          placeholder="例如: 浅滩范围请再核实; 图例保留现状"></textarea>
+        <div class="row">
+          <button class="primary" id="btn-confirm">确认并继续</button>
+          <button class="warn" id="btn-modify">修改规格并继续</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>阶段成果</h2>
+      <div id="reports" style="color:var(--muted)">流程启动后按阶段汇报</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = null, es = null;
+const esc = s => String(s == null ? '' : s).replace(/[&<>]/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+function render(s){
+  state = s;
+  $('status').textContent = s.status;
+  $('status').className = 'badge ' + s.status;
+  $('stage-name').textContent = s.stage;
+  $('bar').style.width = s.progress + '%';
+  $('pct').textContent = s.progress + '%';
+  $('elapsed').textContent = s.started_at ? ('开始于 ' + s.started_at.slice(11,19)) : '';
+  $('runmeta').textContent = s.run_id ? ('运行 ' + s.run_id + ' · '
+    + (s.spec && s.spec.chart_no || '')) : '尚未启动';
+  $('btn-start').disabled = s.status === 'running' || s.status === 'paused';
+  $('btn-stop').disabled = !(s.status === 'running' || s.status === 'paused');
+
+  $('stages').innerHTML = s.stages.map((r,i) =>
+    `<div class="stage ${esc(r.status)}"><span class="dot"></span>
+      <span class="t">${esc(r.name)}</span>
+      <span class="d">${r.duration_s != null ? r.duration_s + 's' : ''}</span></div>`
+  ).join('') || '<span style="color:var(--muted)">尚未开始</span>';
+
+  $('alerts').innerHTML = s.alerts.length
+    ? s.alerts.slice(-6).map(a =>
+        `<div class="qa ${a.level === 'error' ? 'error' : 'warn'}">${esc(a.text)}</div>`
+      ).join('')
+    : '<span style="color:var(--muted)">无</span>';
+
+  const log = $('log');
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.innerHTML = s.logs.map(l =>
+    `<div class="${esc(l.level)}">[${esc(l.at.slice(11,19))}] ${esc(l.text)}</div>`
+  ).join('');
+  if (atBottom) log.scrollTop = log.scrollHeight;
+
+  $('reports').innerHTML = s.stages.filter(r => r.summary).map(r =>
+    `<div class="report"><div class="name">${esc(r.name)} · ${esc(r.status)}</div>
+      <div>${esc(r.summary.key_lines.slice(-4).join(' | '))}</div>
+      ${r.summary.artifacts.length ? '<ul>' + r.summary.artifacts.slice(0,4)
+        .map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : ''}
+      ${r.summary.pending.length ? '<div style="color:#9a6700">待确认: '
+        + esc(r.summary.pending[0]) + '</div>' : ''}
+    </div>`
+  ).join('') || '<span style="color:var(--muted)">流程启动后按阶段汇报</span>';
+
+  const cp = s.checkpoint;
+  $('cp-empty').className = cp ? 'hidden' : '';
+  $('cp-box').className = cp ? '' : 'hidden';
+  if (cp){
+    $('cp-title').textContent = cp.title;
+    $('cp-desc').textContent = cp.stage + ' · ' + cp.desc;
+    $('cp-recent').innerHTML = (cp.recent || []).map(r =>
+      `<div class="report"><div class="name">${esc(r.name)}</div>
+        <div>${esc((r.summary.key_lines || []).slice(-2).join(' | '))}</div></div>`
+    ).join('');
+    for (const k of ['title','chart_no','chart_type','safety_depth_m',
+                     'draft_m','requirements']){
+      const el = $('f-' + k);
+      if (el && document.activeElement !== el)
+        el.value = cp.fields[k] == null ? '' : cp.fields[k];
+    }
+  }
+}
+
+function connect(){
+  if (es) es.close();
+  es = new EventSource('/api/events');
+  es.onmessage = e => {
+    try { const d = JSON.parse(e.data); if (d.state) render(d.state); }
+    catch(err){ console.error(err); }
+  };
+}
+async function api(path, body){
+  const r = await fetch(path, {method: body ? 'POST' : 'GET',
+    headers: body ? {'Content-Type':'application/json'} : {},
+    body: body ? JSON.stringify(body) : undefined});
+  return r.json();
+}
+$('btn-start').onclick = async () => {
+  await api('/api/start', {incremental: $('inc').checked});
+  connect();
+};
+$('btn-stop').onclick = () => api('/api/stop', {});
+function changes(){
+  return {title: $('f-title').value, chart_no: $('f-chart_no').value,
+    chart_type: $('f-chart_type').value,
+    safety_depth_m: parseFloat($('f-safety_depth_m').value) || null,
+    draft_m: parseFloat($('f-draft_m').value) || null,
+    requirements: $('f-requirements').value};
+}
+$('btn-confirm').onclick = async () =>
+  api('/api/decision', {action:'confirm',
+    feedback: $('f-feedback').value});
+$('btn-modify').onclick = async () =>
+  api('/api/decision', {action:'modify', changes: changes(),
+    feedback: $('f-feedback').value});
+api('/api/state').then(render);
+connect();
+</script>
+</body>
+</html>

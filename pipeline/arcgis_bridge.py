@@ -233,6 +233,8 @@ def build_advice(model, layers, sym_files):
         "chart": {
             "title": config.CHART["title"],
             "chart_no": config.CHART["chart_no"],
+            "place": config.SPEC.get("place", ""),
+            "chart_type": config.CHART["chart_type"],
             "scale": f"1:{config.CHART['scale_denom']:,}",
             "projection": config.CHART["projection"],
             "sounding_datum": config.CHART["sounding_datum"],
@@ -241,6 +243,8 @@ def build_advice(model, layers, sym_files):
             "extent_wgs84": [config.BBOX["lon_min"], config.BBOX["lat_min"],
                              config.BBOX["lon_max"], config.BBOX["lat_max"]],
         },
+        # 资料精度声明: 供 layout_ao 画在图廓"制图说明"区
+        "data_quality": model.get("meta", {}).get("data_quality", {}),
         # 图例只列本图实际出现的符号: 供 arcgis/layout_ao.py 过滤图例条目
         "legend_types": sorted({
             f["type"] for f in (model["aids"] + model.get("derived", [])
@@ -350,8 +354,13 @@ def main():
     try:
         gdb = os.path.join(OUT_DIR, "海图数据.gdb")
         if os.path.exists(gdb):
+            # 不直接 rmtree: FileGDB 内文件多(66+), 会触发安全删除守卫,
+            # 且重跑失败时旧数据不可恢复。改为带时间戳重命名备份。
             import shutil
-            shutil.rmtree(gdb)
+            from datetime import datetime
+            bak = gdb + ".bak_" + datetime.now().strftime("%Y%m%d%H%M%S")
+            os.rename(gdb, bak)
+            print(f"  FileGDB 旧版已备份: {os.path.basename(bak)}")
         for name, gdf in layers.items():
             gdf.to_file(gdb, layer=name, driver="OpenFileGDB")
         print("  FileGDB: 海图数据.gdb (ArcMap 可直接添加)")

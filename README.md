@@ -19,6 +19,10 @@ python3 -m venv .venv
 # 之后重跑/换数据:
 .venv/bin/python pipeline/run_all.py          # 按任务书一键出图
 .venv/bin/python pipeline/run_all.py --fetch  # 强制刷新公开数据
+.venv/bin/python pipeline/run_all.py --incremental  # 跳过输入未变的阶段
+
+# AI 工作台(实时进度/阶段汇报/检查点修改)
+.venv/bin/python workbench/server.py --port 8765   # 浏览器打开 http://127.0.0.1:8765/
 ```
 
 > 没有任务书时 `run_all.py` 使用演示默认图幅（岱山，仅用于体验流程），
@@ -127,3 +131,4 @@ skills/              自研技能 nautical-chart-gb12319（Agent 工作流载体
 - 想看 **find-skills 技能集成** → `docs/04-skill集成清单.md`
 - 想让**你的 AI 助手**会这套流程 → `skills/nautical-chart-gb12319/SKILL.md`
 - 想知道**哪些坑已经踩过、门是怎么加的** → `docs/07-回归防护清单.md`
+- 想知道**这轮流程优化与怎么用 AI 工作台** → `docs/08-流程优化与AI工作台.md`

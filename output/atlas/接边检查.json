@@ -1,0 +1,41 @@
+{
+  "consistent": true,
+  "pairs": [
+    {
+      "pair": [
+        "1-1",
+        "1-2"
+      ],
+      "shared": "经线",
+      "common_geoms": 9,
+      "consistent": true
+    },
+    {
+      "pair": [
+        "1-1",
+        "2-1"
+      ],
+      "shared": "纬线",
+      "common_geoms": 8,
+      "consistent": true
+    },
+    {
+      "pair": [
+        "1-2",
+        "2-2"
+      ],
+      "shared": "纬线",
+      "common_geoms": 10,
+      "consistent": true
+    },
+    {
+      "pair": [
+        "2-1",
+        "2-2"
+      ],
+      "shared": "经线",
+      "common_geoms": 7,
+      "consistent": true
+    }
+  ]
+}
