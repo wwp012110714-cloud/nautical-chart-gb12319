@@ -22,6 +22,7 @@ from matplotlib.path import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
+import hazards                     # 碍航物统一入口: 取数/归并/清点/披露
 
 OUT = os.path.join(config.DATA_DIR, "features.json")
 
@@ -214,16 +215,41 @@ def build_coast_rings(coast, grid):
 
     pts = np.array([(p[1], p[0]) for p in grid["points"]])  # (lon, lat)
     elev = np.array([p[2] for p in grid["points"]])
+
+    def _key(coords):
+        """环坐标规范化, 用于判重。
+
+        不用"起点最小化": polygonize 给出的孔洞环与对应岛面外环起点、方向都可能
+        不同(同一闭合环的不同写法), 逐点序列比不出重复。顶点集合相同即同一环。
+        """
+        return frozenset((round(x, 7), round(y, 7)) for x, y in coords)
+
+    # 群岛图幅里海域大面会把每座岛当作"孔洞", 而岛本身又各自是一个面。
+    # 若孔洞一律照发独立环, 环数翻倍(岛被重复计数), 且整幅海面与陆地环
+    # 互相压盖, 同时 arcgis_bridge 的"陆地 = 陆域环 - 水域环"会把陆地减成空。
+    # 这里: 孔洞与已有面重复(即该孔洞本身就是岛)则跳过。
+    face_keys = {_key(f.exterior.coords) for f in faces}
+    rect_area = rect.area
     out = []
     for f in faces:
+        # 分类必须用"扣掉孔洞后的真实面", 否则海域大面会把岛上的点算进平均值
         inside = Path(np.array(f.exterior.coords)).contains_points(pts, radius=1e-6)
+        for hole in f.interiors:
+            inside &= ~Path(np.array(hole.coords)).contains_points(pts, radius=1e-6)
         frac = (elev[inside] > 0).mean() if inside.sum() >= 3 else 0.5
         kind = "land" if frac >= 0.5 else "water"
-        out.append({"kind": kind,
-                    "ring": [[round(x, 6), round(y, 6)]
-                             for x, y in f.exterior.coords]})
-        # 面内孔洞按相反类型单独成环, 供"陆地减水域"与填色使用
+        rec = {"kind": kind,
+               "ring": [[round(x, 6), round(y, 6)]
+                        for x, y in f.exterior.coords]}
+        if kind == "water" and f.area >= 0.5 * rect_area:
+            # 整幅底水: 海域的底座面, 语义上等于"图幅矩形 - 陆地",
+            # 不是陆地内部的孔洞, 不得参与"陆地减水域"
+            rec["base"] = True
+        out.append(rec)
+        # 陆地内部的孔洞(湖/泻湖)按相反类型单独成环, 供"陆地减水域"与填色使用
         for hole in f.interiors:
+            if _key(hole.coords) in face_keys:
+                continue                      # 该孔洞本身就是一个面(岛), 已单独输出
             out.append({"kind": "water" if kind == "land" else "land",
                         "ring": [[round(x, 6), round(y, 6)]
                                  for x, y in hole.coords]})
@@ -355,6 +381,39 @@ def _deep_channel_axis(lats, lons, Z, min_depth=10.0, min_cells=2):
     return out if len(out) >= 3 else []
 
 
+def _clip_line_to_water(coords, ring_info, min_len_m=400.0,
+                        avoid_points=None, avoid_r_m=120.0, max_parts=1):
+    """把派生线裁掉落在陆地上/压住碍航物的部分, 返回保留的若干段。
+
+    逐经度取深水最宽段的做法, 在群岛图幅里会在两个互不连通的深水盆地
+    之间跳变, 于是"航道中轴"直接翻过岛屿(实测嵊山—枸杞图幅有 24% 长度
+    压在陆地、12 段穿越)。航道不可能翻岛, 必须按陆地面裁剪。
+
+    礁石/沉船同理: GEBCO 450m 网格感知不到礁石, 派生中轴会直接从礁顶压过去,
+    出现"航道穿礁"。故按碍航物外扩 120m(略大于危险线 60m)裁掉。
+    段数上限 2: 裁得太碎就失去"一条航道"的可读性。
+    """
+    from shapely.geometry import LineString, Point, Polygon
+    from shapely.ops import unary_union
+
+    land_polys = [Polygon(r["ring"]) for r in ring_info
+                  if r["kind"] == "land" and len(r["ring"]) >= 4]
+    obstacles = list(land_polys)
+    for lon, lat in (avoid_points or []):
+        # 经度 1° ≈ 96km, 纬度 1° ≈ 111km, 取较小者保证包住
+        obstacles.append(Point(lon, lat).buffer(avoid_r_m / 111000.0))
+    if not obstacles:
+        return [coords]
+    water_line = LineString(coords).difference(unary_union(obstacles))
+    parts = [g for g in getattr(water_line, "geoms", [water_line])
+             if not g.is_empty and g.geom_type == "LineString"]
+    # 0.0036° ≈ 400 m; 太短的残段画出来只是噪点
+    parts = [g for g in parts if g.length >= min_len_m / 111000.0]
+    parts.sort(key=lambda g: -g.length)
+    parts = parts[:max_parts]
+    return [[[round(x, 5), round(y, 5)] for x, y in g.coords] for g in parts]
+
+
 def _line_buffer_ring(coords, radius_m=500.0):
     """线要素两侧缓冲(局地平面近似), 返回闭合环。"""
     from shapely.geometry import LineString
@@ -379,7 +438,7 @@ def _line_length_m(coords):
     return tot
 
 
-def build_derived(grid, pipelines, land_rings=None):
+def build_derived(grid, pipelines, land_rings=None, avoid_points=None):
     """公开数据派生图层: 管线 + 管线禁锚区 + 浅滩 + 深水航道中轴。"""
     out = []
 
@@ -452,12 +511,20 @@ def build_derived(grid, pipelines, land_rings=None):
         n_lab += 1
 
     # ---- 3. 深水航道中轴: >=10m 水域的中线(示意, 非实测航道轴线) ----
+    # 必须按陆地与碍航物裁剪: 否则网格噪声会让中轴在两个深水盆地间跳变,
+    # 直接翻岛; GEBCO 也感知不到礁石, 中轴会从礁顶压过去(航道穿礁)。
     axis = _deep_channel_axis(lats, lons, Z, min_depth=10.0)
+    segs = []
     if axis:
+        segs = _clip_line_to_water(axis, land_rings or [],
+                                   avoid_points=avoid_points or [])
+    for i, coords in enumerate(segs):
         out.append({
-            "id": "gebbox-deep-channel", "type": "deep_channel",
+            "id": "gebbox-deep-channel" if len(segs) == 1
+                   else f"gebbox-deep-channel-{i + 1}",
+            "type": "deep_channel",
             "source": "GEBCO 网格派生(>=10m 中轴, 示意)",
-            "geom": {"kind": "line", "coords": axis},
+            "geom": {"kind": "line", "coords": coords},
             "attrs": {"name": "深水航道", "min_depth_m": 10}})
     return out
 
@@ -475,10 +542,16 @@ def _cn_colour(v):
 
 
 def map_seamarks(seamarks):
-    """OpenSeaMap seamark:* -> GB 12319 要素。"""
+    """OpenSeaMap seamark:* -> GB 12319 助航标志要素。
+
+    注意: 礁石/沉船/障碍物**不在这里处理**, 统一由 hazards.map_public 归并
+    (多路查询 + 名称线索 + 岸线礁屿 + 去重), 避免两条链路各算一遍。
+    """
     feats = []
     for e in seamarks["elements"]:
         t = e.get("tags", {})
+        if hazards.is_hazard_tags(t):
+            continue                       # 属碍航物, 由 hazards 模块接管
         stype = t.get("seamark:type")
         if e["type"] == "node":
             coord = [e["lon"], e["lat"]]
@@ -486,6 +559,8 @@ def map_seamarks(seamarks):
             gl = e["geometry"]
             coord = [sum(g["lon"] for g in gl) / len(gl),
                      sum(g["lat"] for g in gl) / len(gl)]
+        elif isinstance(e.get("center"), dict):
+            coord = [e["center"]["lon"], e["center"]["lat"]]
         else:
             continue
 
@@ -535,20 +610,6 @@ def map_seamarks(seamarks):
             f["geom"] = {"kind": "line",
                          "coords": [[g["lon"], g["lat"]] for g in e["geometry"]]}
             f["attrs"] = {"name": "分道通航制分隔线"}
-        elif stype == "wreck":
-            cat = t.get("seamark:wreck:category", "")
-            depth = t.get("seamark:wreck:depth")
-            if cat in ("hull_showing", "superstructure"):
-                f["type"] = "wreck_superstructure"
-            elif depth:
-                f["type"] = "wreck_known_depth"
-            else:
-                f["type"] = "wreck_dangerous"
-            f["attrs"] = {"name": t.get("seamark:name") or "沉船",
-                          "depth": float(depth) if depth else None,
-                          "category": cat,
-                          "note": t.get("source", ""),
-                          "dangerous": True}
         elif stype == "light_major":
             f["type"] = "lighthouse"
             f["attrs"] = {"name": t.get("name") or t.get("seamark:name") or "灯塔",
@@ -660,10 +721,225 @@ DEMO_FEATURES = [
      "attrs": {"height": 186}},
 ]
 
+def split_symbolized_islets(ring_info, grid):
+    """把 OSM 岸线中的小礁屿识别为**真实几何**的明礁要素, 并从陆地环中剥离。
 
-def build_demo_features(grid, seamark_feats):
+    这是"图上永远看不见礁石"的最大一块盲区: 面积 < ~1 万 m² 的岸线环,
+    在 1:25000 图上不足 1mm, 渲染端只当成一般陆地填一片米黄, 既没有礁石
+    符号、也没有注记、图例里更没有条目 —— 远看就是"没有礁"。
+    GB 12319 对此类不足 1mm 的明礁, 应以不依比例礁石符号表示。
+
+    三礁江水道的 8 座小礁屿(18~54m)正是"三礁"的实体, 岸线数据里就有。
+
+    返回 (过滤后的 ring_info, 明礁要素列表)。剥离被符号化的礁屿环, 是为了
+    避免"米黄小多边形 + 星形符号"重叠画出两套表示; 被剥离的面积合计不足
+    图幅 0.05%, 不影响海陆互补判定。
+    """
+    from shapely.geometry import Polygon
+
+    ISLET_MAX_AREA = 1e-6          # deg² ≈ 1.07 万 m² (约 100m 见方)
+    # 1:25000 图上 1mm = 25m。据此三分:
+    #   span >= 75m(3mm)  依比例可辨, 照常画陆地多边形, 不再叠不依比例符号;
+    #   25~75m           图面 1~3mm, 按 GB 12319 用不依比例明礁符号表示;
+    #   < 25m            不足 1mm, 多为岸线数字化碎屑, 不表示(否则满图黑点)。
+    SPAN_SYMBOL_MIN, SPAN_SYMBOL_MAX = 25.0, 75.0
+    SYMBOL_GAP = 0.00105           # ~100m(4mm) 符号避让, 防礁群糊成一团
+
+    big_land = [Polygon(r["ring"]) for r in ring_info
+                if r["kind"] == "land" and len(r["ring"]) >= 4]
+    big_land = [p for p in big_land if p.area > ISLET_MAX_AREA]
+
+    def on_big_land(pt):
+        """礁屿中心若落在更大块陆地上, 说明它是主岛岸线的凹口碎块, 不是离岸礁。"""
+        return any(p.contains(pt) for p in big_land)
+
+    picked, feats, drop = [], [], set()
+    n_drop = 0
+    for i, r in enumerate(ring_info):
+        if r["kind"] != "land" or len(r["ring"]) < 4:
+            continue
+        p = Polygon(r["ring"])
+        if p.is_empty or p.area > ISLET_MAX_AREA:
+            continue
+        c = p.centroid
+        b = p.bounds
+        span_m = max((b[2] - b[0]) * 96000.0, (b[3] - b[1]) * 111000.0)
+        if span_m >= SPAN_SYMBOL_MAX:
+            continue                       # 3mm 以上依比例, 保留陆地多边形
+        if span_m < SPAN_SYMBOL_MIN:
+            # 不足 1mm, 且小到小于符号本体(0.6mm 半径): 多为岸线数字化碎屑,
+            # 不表示, 否则图面满是小黑点。剥离并计数, 在质检里如实披露。
+            drop.add(i)
+            n_drop += 1
+            continue
+        if on_big_land(c):
+            drop.add(i)                    # 主岛岸线凹口碎块, 不另设礁符号
+            n_drop += 1
+            continue
+        if any(abs(c.x - x) < SYMBOL_GAP and abs(c.y - y) < SYMBOL_GAP
+               for x, y in picked):
+            drop.add(i)                    # 礁群密集: 只留一个符号代表
+            n_drop += 1
+            continue
+        picked.append((c.x, c.y))
+        drop.add(i)
+        feats.append({
+            "id": "islet-%d" % (len(feats) + 1),
+            "type": "rock_exposed",
+            "source": "OSM 岸线小礁屿(公开数据)",
+            "geom": {"kind": "point",
+                     "coords": [round(c.x, 6), round(c.y, 6)]},
+            # 无名礁石按惯例不加注记, 只出符号, 免得一排"礁"互相压盖
+            "attrs": {"name": "",
+                      "span_m": round(span_m),
+                      "note": ("OSM 岸线中的小礁屿, 图面 1~3mm, "
+                               "按不依比例明礁表示; 高程未测")},
+        })
+    kept = [r for i, r in enumerate(ring_info) if i not in drop]
+    return kept, feats, n_drop
+
+
+# ---- 示意碍航物布设表 -------------------------------------------------------
+# 上面 DEMO_FEATURES 是岱山图幅的固定演示坐标, 换图幅后 in_bbox 会整批丢弃,
+# 结果任何真实地名出图都是"0 礁 0 沉船"。这里改为按当前图幅几何自动落点:
+#   anchor 只是"照航海常理应出现碍航物的位置"(水道两侧/岬角外/口门),
+#   实际坐标由真实岸线与水深约束吸附得到, 保证落在水域、离岸 80~320m。
+# 属性中的 name 一律带"示意", source 带"演示", 由 confidence 判为 demo 级,
+# 图廓与质检报告同步声明"非实测, 不得用于航海"(G14)。
+SCHEMATIC_HAZARDS = [
+    # 三礁江水道西侧(枸杞岛东岸): 明礁、干出礁——贴岸礁石最常见的位置
+    {"type": "rock_exposed", "anchor": [122.7952, 30.7186],
+     "attrs": {"name": "示意明礁 1", "height": 3.2}},
+    {"type": "rock_drying", "anchor": [122.7948, 30.7082],
+     "attrs": {"name": "示意干出礁 1", "drying_height": 1.8}},
+    # 三礁江水道东侧(嵊山岛西岸)
+    {"type": "rock_drying", "anchor": [122.7997, 30.7136],
+     "attrs": {"name": "示意干出礁 2", "drying_height": 0.9}},
+    {"type": "rock_awash", "anchor": [122.7994, 30.7262],
+     "attrs": {"name": "示意适淹礁 1"}},
+    # 水道纵深处: 暗礁(水下, 最危险)
+    {"type": "rock_covered", "anchor": [122.7972, 30.7218],
+     "attrs": {"name": "示意暗礁 1", "dangerous": True}},
+    {"type": "rock_covered", "anchor": [122.7969, 30.7296],
+     "attrs": {"name": "示意暗礁 2", "dangerous": True}},
+    # 口门/外海侧: 暗礁与沉船
+    {"type": "rock_covered", "anchor": [122.7932, 30.6998],
+     "attrs": {"name": "示意暗礁 3", "dangerous": True}},
+    {"type": "wreck_dangerous", "anchor": [122.7978, 30.7052],
+     "attrs": {"name": "示意沉船 1", "note": "深度不明, 危险"}},
+    {"type": "wreck_known_depth", "anchor": [122.7712, 30.7002],
+     "attrs": {"name": "示意沉船 2"}},
+    {"type": "wreck_superstructure", "anchor": [122.8168, 30.6972],
+     "attrs": {"name": "示意沉船 3", "drying": 1.2}},
+]
+
+
+def build_schematic_hazards(ring_info, grid, skip_types=(), avoid=None):
+    """按当前图幅真实岸线几何布设示意碍航物(干出礁/适淹礁/暗礁/沉船)。
+
+    定位约束(全部来自本图幅实测几何, 不含手工坐标):
+      1. 必须落在水域(不被陆地包含);
+      2. 离岸 80~320 m —— 礁石贴岸、沉船离岸稍远, 符合碍航物实际分布;
+      3. 彼此间距 >= 380 m, 且距已有真实碍航物/礁屿 >= 380 m, 免得符号压盖;
+      4. 深度取点位 GEBCO 水深, 礁顶深度小于周边水深, 与图上水深注记不自相矛盾。
+
+    skip_types: 已有真实数据的类型(如岸线小礁屿已提供明礁), 不再示意重复。
+
+    注意: 位置是"示意", 不是实测。真实礁石位置须由海道测量成果、
+    《改正通告》或 ENC(S-57)提供, 并经 import_hazards.py 导入。
+    """
+    from shapely.geometry import Point, Polygon, box
+    from shapely.ops import unary_union
+
+    land_rings = [Polygon(r["ring"]) for r in ring_info
+                  if r["kind"] == "land" and len(r["ring"]) >= 4]
+    if not land_rings:
+        return []
+    land = unary_union(land_rings)
+    b = config.BBOX
+    rect = box(b["lon_min"], b["lat_min"], b["lon_max"], b["lat_max"])
+
+    # 候选带: 离岸 80~320m 的水域环带(缓冲带做差, 避免逐点算距离)
+    inner = land.buffer(0.00072)          # ~80m
+    outer = land.buffer(0.00288)          # ~320m
+    band = outer.difference(inner).intersection(rect)
+    if band.is_empty:
+        return []
+
+    elev = {(round(p[0], 5), round(p[1], 5)): p[2] for p in grid["points"]}
+
+    def local_depth(lon, lat):
+        """最近 GEBCO 网格点的水深(米, 正值表示水深)。"""
+        best, bd = 6.0, 1e9
+        for (la, lo), z in elev.items():
+            d = (la - lat) ** 2 + (lo - lon) ** 2
+            if d < bd:
+                bd, best = d, (-z if z < 0 else 1.0)
+        return max(best, 1.0)
+
+    # 在环带内按 60m 步长取候选点
+    step_lon = 0.00052
+    step_lat = 0.00045
+    cands = []
+    lon = b["lon_min"]
+    while lon <= b["lon_max"]:
+        lat = b["lat_min"]
+        while lat <= b["lat_max"]:
+            p = Point(lon, lat)
+            if band.contains(p):
+                cands.append((lon, lat))
+            lat += step_lat
+        lon += step_lon
+    if not cands:
+        return []
+
+    sep = 0.00345           # ~380m: 危险线半径 2.4mm≈60m 加注记, 留足排版余量
+    seed = list(avoid or [])
+    picked = list(seed)
+
+    def far_enough(lon, lat):
+        return all(((lon - x) ** 2 + (lat - y) ** 2) ** 0.5 > sep
+                   for x, y in picked)
+
+    out = []
+    for spec in SCHEMATIC_HAZARDS:
+        if spec["type"] in skip_types:
+            continue
+        ax, ay = spec["anchor"]
+        pool = [c for c in cands if far_enough(c[0], c[1])]
+        if not pool:
+            continue
+        lon, lat = min(pool, key=lambda c: (c[0] - ax) ** 2 + (c[1] - ay) ** 2)
+        picked.append((lon, lat))
+        d = local_depth(lon, lat)
+        attrs = dict(spec["attrs"])
+        # 与图上水深注记保持一致: 礁顶/沉船顶面必浅于周边水深
+        if spec["type"] == "rock_covered":
+            attrs["depth"] = round(max(1.2, min(6.0, d * 0.45)), 1)
+        elif spec["type"] == "wreck_known_depth":
+            attrs["depth"] = round(max(8.0, min(28.0, d * 0.85)), 1)
+        elif spec["type"] == "rock_exposed":
+            attrs["height"] = round(min(attrs.get("height", 3.2), max(1.0, d * 0.5)), 1)
+        # 危险线标志: 干出礁/适淹礁/暗礁/危险沉船必须配点线圈(G11 校验)
+        if spec["type"] in hazards.LINE_TYPES:
+            attrs["dangerous"] = True
+        # 干出高度自洽: 干出礁的干出高度不能大于该处水深(否则等于露出水面)
+        if "drying_height" in attrs:
+            attrs["drying_height"] = round(
+                min(float(attrs["drying_height"]), max(0.3, d * 0.9)), 1)
+        out.append({"id": "sch-%s-%d" % (spec["type"], len(out) + 1),
+                    "type": spec["type"],
+                    "source": "演示要素(位置示意, 非实测)",
+                    "geom": {"kind": "point", "coords": [round(lon, 5), round(lat, 5)]},
+                    "attrs": attrs})
+    return out
+
+
+def build_demo_features(grid, seamark_feats, ring_info=None):
     """演示要素 + 坐标修正: 水域要素自动吸附到最近水面网格。
-    只保留落在当前图幅内的演示要素(换图幅后自动清空岱山演示要素)。"""
+    只保留落在当前图幅内的演示要素(换图幅后自动清空岱山演示要素);
+    若固定演示坐标全部在图幅外, 改由 build_schematic_hazards 按本图幅几何
+    自动布设示意碍航物, 保证换任何地名图幅上都有明礁/暗礁/沉船符号可读。"""
     if not config.DEMO_FEATURES_ENABLED:
         print("  演示要素: 按任务书不启用(使用公开数据)")
         return []
@@ -704,11 +980,15 @@ def build_demo_features(grid, seamark_feats):
                 skipped += 1
                 continue
         g = json.loads(json.dumps(f))          # deep copy
-        if g["type"] == "wreck_dangerous" and g["geom"]["coords"] is None:
-            if va:
+        if g["geom"].get("coords") is None:
+            # 无坐标的演示要素(原设计挂接虚拟航标): 只有虚拟航标落在本图幅内
+            # 才可定位, 否则必须剔除。旧逻辑退到 nearest_water(122.12, 30.215)
+            # 会把岱山坐标吸附到本图幅角落, 造出一个位置毫无意义的沉船。
+            if va and in_bbox(va["geom"]["coords"]):
                 g["geom"]["coords"] = list(va["geom"]["coords"])
             else:
-                g["geom"]["coords"] = nearest_water(122.12, 30.215)
+                skipped += 1
+                continue
         c = g["geom"]["coords"]
         if g["geom"]["kind"] == "point":
             lon, lat = c
@@ -734,6 +1014,10 @@ def build_demo_features(grid, seamark_feats):
         print(f"  {g['id']:<16} {g['type']:<20} {loc}")
     if skipped:
         print(f"  (图幅外演示要素已剔除: {skipped} 个)")
+
+    # 示意碍航物的补齐**不在这里**: 由 main() 统一按 hazards.coverage 的缺口补,
+    # 这样即使任务书关闭演示要素(include_demo_features=false), 也仍会为
+    # "本图幅完全没有数据的类型"补位置示意并强制披露 —— 图上不留空白类别。
     return out
 
 
@@ -756,6 +1040,12 @@ def main():
     n_land = sum(1 for r in ring_info if r["kind"] == "land")
     print(f"  环 {len(ring_info)} 个 (陆地 {n_land})")
 
+    # 不足 3mm 的小礁屿从陆地环中剥离, 改以不依比例明礁符号表示
+    ring_info, islets, n_drop_islet = split_symbolized_islets(ring_info, grid)
+    if islets or n_drop_islet:
+        print(f"  岸线小礁屿: 符号化 {len(islets)} 处(图面 1~3mm); "
+              f"剥离 {n_drop_islet} 处(不足 1mm 碎屑/主岛岸线碎块/礁群重叠)")
+
     print("[build] 水深点 ...")
     soundings = build_soundings(grid, ring_info)
     print(f"  水深点 {len(soundings)}")
@@ -770,14 +1060,100 @@ def main():
 
     print("[build] 航标映射 ...")
     aids = map_seamarks(seamarks)
-    print(f"  公开航标 {len(aids)}")
+    # 人工/外部数据(实测、《改正通告》、ENC 摘录)导入的碍航物, 与公开数据同构
+    try:
+        import import_hazards
+        imported = import_hazards.load()
+    except Exception as e:                     # noqa: BLE001
+        print(f"  碍航物导入失败({e}), 跳过")
+        imported = []
+    if imported:
+        aids += imported
+        print(f"  导入碍航物 {len(imported)}")
+    print(f"  公开航标 {len(aids) - len(imported)}")
+
+    # ---------------------------------------------------------------- 碍航物
+    # 四个通道依次汇入, 由高到低覆盖: 人工导入 > 公开矢量 > 岸线礁屿 > 位置示意。
+    print("[build] 碍航物获取(明礁/暗礁/沉船) ...")
+    # 1) 公开数据: 多路查询结果(osm_hazards.json); 老版本缓存只有 osm_seamarks,
+    #    从里面回捞一遍, 保证升级后不丢数据。
+    try:
+        haz_raw = load("osm_hazards.json")
+    except Exception:                        # noqa: BLE001
+        haz_raw = {"elements": [], "queries": []}
+    legacy = [e for e in seamarks.get("elements", [])
+              if hazards.is_hazard_tags(e.get("tags") or {})]
+    pub_haz, unsupported = hazards.map_public(
+        list(haz_raw.get("elements") or []) + legacy, ring_info)
+    if pub_haz:
+        aids += pub_haz
+        print(f"  公开数据碍航物 {len(pub_haz)} 处")
+    if unsupported:
+        print(f"  未表示要素 {len(unsupported)} 项(浅滩/砾石等, 已记入覆盖台账)")
+
+    # 2) 岸线中的小礁屿 -> 明礁(真实几何, 公开数据)。不做这一步, 三礁江"三礁"
+    #    这类不足 1mm 的礁石就只会被当成一般陆地填色, 图上等于没有礁。
+    if islets:
+        aids += islets
+        print(f"  明礁(岸线小礁屿) {len(islets)} 处: "
+              f"{', '.join('%d m' % f['attrs']['span_m'] for f in islets)}")
+
+    # 3) 去重: 同一处碍航物被多通道收录(如实测礁石与 OSM 同名礁位)只留最可靠一条
+    log = []
+    aids, n_dup = hazards.dedupe(aids, log=log)
+    # 礁群符号避让: 相距不足 60m 的同类礁石并为一个符号, 免得符号套符号
+    aids, n_thin = hazards.thin_symbols(aids, log=log)
+    if log:
+        print("  " + "；".join(log))
 
     print("[build] 演示要素 ...")
-    demo = build_demo_features(grid, aids)
+    demo = build_demo_features(grid, aids, ring_info)
     print(f"  演示要素 {len(demo)}")
 
+    # 4) 缺口补位置示意: 某类**完全没有**数据时才补(有真数据就不画假点),
+    #    否则图面上会整类空白, 使用者无法判断"是没有礁"还是"没画礁"。
+    all_haz = [f for f in aids + demo if f["type"] in hazards.TYPES]
+    cov = hazards.coverage(all_haz)
+    if cov["missing"]:
+        if config.HAZARD_FILL_SCHEMATIC:
+            real_pts = [f["geom"]["coords"] for f in all_haz
+                        if hazards.source_kind(f) != "schematic"
+                        and f["geom"].get("kind") == "point"]
+            sch = build_schematic_hazards(
+                ring_info, grid,
+                skip_types={t for t in hazards.TYPES
+                            if t not in cov["missing"]},
+                avoid=real_pts)
+            if sch:
+                demo += sch
+                print(f"  缺口补示意 {len(sch)} 处: "
+                      f"{'、'.join(hazards.TYPE_CN[t] for t in cov['missing'])}"
+                      f" (本图幅该类型无实测数据, 位置示意并披露)")
+            all_haz = [f for f in aids + demo if f["type"] in hazards.TYPES]
+            cov = hazards.coverage(all_haz)
+        else:
+            print(f"  ! 缺口未补(按规格 hazard_schematic_fill=false): "
+                  f"{'、'.join(hazards.TYPE_CN[t] for t in cov['missing'])}")
+
+    print(f"  {hazards.summary_text(cov)}")
+    haz_doc = hazards.report(
+        cov, unsupported=unsupported,
+        acquisition=haz_raw.get("queries"),
+        path=os.path.join(config.DATA_DIR, "hazard_coverage.json"),
+        extra={"imported": len(imported),
+               "public": len(pub_haz),
+               "coastline_islets": len(islets),
+               "schematic_fill_enabled": config.HAZARD_FILL_SCHEMATIC})
+    print(f"  覆盖台账 -> data/hazard_coverage.json")
+
     print("[build] 派生图层(管线禁锚/浅滩/深水航道) ...")
-    derived = build_derived(grid, pipelines, ring_info)
+    # 碍航物坐标一并传入: 深水航道中轴必须避让礁石/沉船, 否则"航道穿礁"
+    haz_pts = [f["geom"]["coords"] for f in (aids + demo)
+               if f.get("geom", {}).get("kind") == "point"
+               and f["type"] in ("rock_exposed", "rock_drying", "rock_awash",
+                                 "rock_covered", "wreck_dangerous",
+                                 "wreck_known_depth", "wreck_superstructure")]
+    derived = build_derived(grid, pipelines, ring_info, avoid_points=haz_pts)
     print(f"  派生要素 {len(derived)}")
 
     model = {
@@ -788,10 +1164,22 @@ def main():
             "built_at": grid.get("fetched_at"),
             "note": ("水深/岸线/航标/管线为公开数据; 深水航道中轴、浅滩范围、"
                      "管线禁锚区为公开数据派生(推断, 图面已注明); "
-                     "正式航海图须用海道测量实测数据"),
+                     "明礁由 OSM 岸线小礁屿识别(位置真实, 高程未测, 图面 1~3mm "
+                     "者按不依比例符号表示); "
+                     + haz_doc["disclosure"] +
+                     "本图为作业演示, 不得用于航海。"),
+            # 碍航物获取台账(哪类真、哪类示意、哪条通道失败), 供 G11/G21 与网页读
+            "hazard_coverage": cov,
         },
-        "rings": [{"kind": r["kind"], "ring": [[round(x, 5), round(y, 5)]
-                   for x, y in r["ring"]]} for r in ring_info],
+        # 落盘坐标保留 6 位小数(~0.1m): 5 位(1.1m)会把窄水道两岸的顶点
+        # 舍入到同一位置, 让细长小面退化自相交 -> G16 误报无效面
+        # base 必须一并落盘: 整幅底水面不是"陆地内部孔洞", 丢了标记会让
+        # G16 把它当普通水域环 -> 与陆地判成互压(群岛图幅必踩)
+        "rings": [dict({"kind": r["kind"],
+                        "ring": [[round(x, 6), round(y, 6)]
+                                 for x, y in r["ring"]]},
+                       **({"base": True} if r.get("base") else {}))
+                  for r in ring_info if r["ring"]],
         "soundings": soundings,
         "contours": contours,
         "aids": aids,

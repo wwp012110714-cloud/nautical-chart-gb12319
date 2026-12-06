@@ -16,7 +16,18 @@ import os
 
 import arcpy
 
-SCALE = 50000.0
+def _scale_from_spec():
+    u"""比例尺分母取自 data/spec.json(任务书编译), 换比例尺不用改代码。"""
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "data", "spec.json")
+    try:
+        with io.open(p, encoding="utf-8") as f:
+            return float(json.load(f)["chart"]["scale_denom"])
+    except Exception:
+        return None
+
+
+SCALE = _scale_from_spec() or 50000.0
 PAGE_W, PAGE_H = 841.0, 594.0
 MAP_L, MAP_B, MAP_W, MAP_H = 29.0, 160.0, 589.0, 312.0
 

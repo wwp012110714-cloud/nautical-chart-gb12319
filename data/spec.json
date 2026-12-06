@@ -1,17 +1,17 @@
 {
-  "place": "上海 吴淞口 长江口南港",
-  "title": "吴淞口及长江口南港港湾图",
-  "chart_no": "GBW-20261206-1114",
+  "place": "舟山嵊泗列岛 嵊山—枸杞之间",
+  "title": "嵊山—枸杞间水域港湾图",
+  "chart_no": "GBW-20261206-2208",
   "chart_type": "港湾图",
   "edition": "第一版 2026-12",
-  "scale_denom": 50000,
-  "safety_depth_m": 9.5,
-  "draft_m": 9.0,
+  "scale_denom": 25000,
+  "safety_depth_m": 5.5,
+  "draft_m": 5.0,
   "bbox": {
-    "lat_min": 31.32,
-    "lat_max": 31.46,
-    "lon_min": 121.46,
-    "lon_max": 121.77
+    "lat_min": 30.692,
+    "lat_max": 30.743,
+    "lon_min": 122.744,
+    "lon_max": 122.846
   },
   "outputs": [
     "static",
@@ -19,29 +19,29 @@
     "geojson",
     "arcgis"
   ],
-  "include_demo_features": false,
-  "requirements": "重点关注深水航道、浅滩、禁锚区",
-  "brief_id": "GBW-20261206-1114",
-  "created_at": "2026-12-06T03:14:54Z",
+  "include_demo_features": true,
+  "requirements": "突出三礁江水道主航道与碍航物; 明礁/暗礁/沉船必须加绘危险线; 航标注明灯质(节奏+颜色+周期+灯高+射程); 标注锚地范围与底质; 注明贻贝养殖筏区范围",
+  "brief_id": "GBW-20261206-2208",
+  "created_at": "2026-12-06T14:08:45Z",
   "datum": {
     "sounding": "理论最低潮面",
     "height": "1985国家高程基准"
   },
   "chart": {
-    "title": "吴淞口及长江口南港港湾图",
-    "chart_no": "GBW-20261206-1114",
+    "title": "嵊山—枸杞间水域港湾图",
+    "chart_no": "GBW-20261206-2208",
     "chart_type": "港湾图",
     "edition": "第一版 2026-12",
-    "scale_denom": 50000,
-    "safety_depth_m": 9.5,
-    "draft_m": 9.0,
+    "scale_denom": 25000,
+    "safety_depth_m": 5.5,
+    "draft_m": 5.0,
     "outputs": [
       "static",
       "web",
       "geojson",
       "arcgis"
     ],
-    "requirements": "重点关注深水航道、浅滩、禁锚区",
+    "requirements": "突出三礁江水道主航道与碍航物; 明礁/暗礁/沉船必须加绘危险线; 航标注明灯质(节奏+颜色+周期+灯高+射程); 标注锚地范围与底质; 注明贻贝养殖筏区范围",
     "projection": "墨卡托",
     "crs_note": "2000国家大地坐标系(航海用途等同WGS-84)",
     "sounding_datum": "理论最低潮面",
@@ -78,6 +78,6 @@
       "0.0 m (深度基准)"
     ]
   ],
-  "compiled_at": "2026-12-06T13:11:25+00:00",
-  "spec_hash": "5dad34519c9a2cb6"
+  "compiled_at": "2026-12-06T14:39:21+00:00",
+  "spec_hash": "367cf637f4c54dea"
 }

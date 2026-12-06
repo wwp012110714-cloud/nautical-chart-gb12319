@@ -1,0 +1,119 @@
+{
+  "generated_at": "2026-12-06T15:19:51Z",
+  "bbox": {
+    "lat_min": 30.692,
+    "lat_max": 30.743,
+    "lon_min": 122.744,
+    "lon_max": 122.846
+  },
+  "coverage": {
+    "total": 30,
+    "types": {
+      "rock_exposed": {
+        "count": 17,
+        "real": 17,
+        "schematic": 0,
+        "sources": {
+          "public": 8,
+          "coastline": 9
+        }
+      },
+      "rock_drying": {
+        "count": 2,
+        "real": 0,
+        "schematic": 2,
+        "sources": {
+          "schematic": 2
+        }
+      },
+      "rock_awash": {
+        "count": 1,
+        "real": 0,
+        "schematic": 1,
+        "sources": {
+          "schematic": 1
+        }
+      },
+      "rock_covered": {
+        "count": 7,
+        "real": 7,
+        "schematic": 0,
+        "sources": {
+          "public": 7
+        }
+      },
+      "wreck_dangerous": {
+        "count": 1,
+        "real": 0,
+        "schematic": 1,
+        "sources": {
+          "schematic": 1
+        }
+      },
+      "wreck_known_depth": {
+        "count": 1,
+        "real": 0,
+        "schematic": 1,
+        "sources": {
+          "schematic": 1
+        }
+      },
+      "wreck_superstructure": {
+        "count": 1,
+        "real": 0,
+        "schematic": 1,
+        "sources": {
+          "schematic": 1
+        }
+      }
+    },
+    "by_source": {
+      "import": 0,
+      "public": 15,
+      "coastline": 9,
+      "schematic": 6
+    },
+    "schematic_share": 0.2,
+    "missing": [],
+    "unknown_types": [],
+    "usable_for_navigation": false
+  },
+  "acquisition": [
+    {
+      "id": "Q1",
+      "label": "seamark 礁/沉船/障碍物",
+      "ok": true,
+      "count": 0,
+      "error": ""
+    },
+    {
+      "id": "Q2",
+      "label": "natural 岩/礁/浅滩",
+      "ok": true,
+      "count": 12,
+      "error": ""
+    },
+    {
+      "id": "Q3",
+      "label": "wreck 通用标签",
+      "ok": true,
+      "count": 0,
+      "error": ""
+    },
+    {
+      "id": "Q4",
+      "label": "名称线索 礁/沉船",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    }
+  ],
+  "unsupported": [],
+  "disclosure": "碍航物共 30 处: 位置有据 24 处(公开矢量数据 15、岸线礁屿几何 9); 位置示意 6 处(干出礁、适淹礁、危险沉船、已知深度沉船、桅杆露出沉船): 该类型本图幅无实测数据, 按本图幅岸线几何推断布设, 非实测位置; 公开数据查询 4/4 成功; 正式航海图须用海道测量成果/《改正通告》/ENC 复核。",
+  "legend_note": "示意要素仅为图式演示, 不得据此航行",
+  "usable_for_navigation": false,
+  "imported": 0,
+  "public": 16,
+  "coastline_islets": 13,
+  "schematic_fill_enabled": true
+}

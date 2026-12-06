@@ -145,6 +145,62 @@ def case_nested_shp():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# --------------------------------------------------------------- 用例 7
+def case_zero_hazard():
+    """图幅一处礁石/沉船都没有(事故: 嵊山—枸杞图上"0 礁 0 沉船")。"""
+    import qa_check
+    model = {"rings": [{"kind": "water",
+                        "ring": [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]}],
+             "aids": [], "demo": []}
+    out, add = collect()
+    qa_check.g11_hazards(model, add)
+    return out["G11"]
+
+
+# --------------------------------------------------------------- 用例 8
+def case_missing_hazard_type():
+    """只有明礁、缺暗礁/沉船等六类(事故: 图面整类空白)。"""
+    import qa_check
+    model = {"rings": [{"kind": "water",
+                        "ring": [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]}],
+             "aids": [{"id": "r1", "type": "rock_exposed",
+                       "source": "OSM 岸线小礁屿(公开数据)",
+                       "geom": {"kind": "point", "coords": [0.5, 0.5]},
+                       "attrs": {"name": "礁"}}],
+             "demo": []}
+    out, add = collect()
+    qa_check.g11_hazards(model, add)
+    return out["G11"]
+
+
+# --------------------------------------------------------------- 用例 9
+def case_hazard_channel_down():
+    """公开数据通道全失败、只剩位置示意(事故: overpass 超时 -> 0 要素)。"""
+    import qa_check
+    tmp = tempfile.mkdtemp()
+    old = config.CACHE_DIR
+    config.CACHE_DIR = tmp
+    try:
+        with open(os.path.join(tmp, "osm_hazards.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"bbox": config.BBOX, "elements": [], "queries": [
+                {"id": "Q1", "label": "seamark 礁/沉船/障碍物", "ok": False,
+                 "count": 0, "error": "RuntimeError: 超时"},
+                {"id": "Q2", "label": "natural 岩/礁/浅滩", "ok": False,
+                 "count": 0, "error": "RuntimeError: 超时"}]}, f,
+                ensure_ascii=False)
+        model = {"meta": {"hazard_coverage": {
+            "total": 3, "schematic_share": 1.0, "missing": [],
+            "by_source": {"schematic": 3}, "types": {}}},
+            "aids": [], "demo": []}
+        out, add = collect()
+        qa_check.g21_hazard_acquisition(model, add)
+        return out["G21"]
+    finally:
+        config.CACHE_DIR = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # --------------------------------------------------------------- 断言
 def expect(name, got, want_level, must_contain=None):
     ok = got["level"] == want_level
@@ -171,6 +227,13 @@ def main():
                           "FAIL"))
     r = case_nested_shp()
     results.append(expect("G20 shp 多套一层", r, "FAIL", ["缺 2 个图层", "数据源断开"]))
+    # G11/G21: 碍航物(明礁/暗礁/沉船)获取与表示的防漏测
+    results.append(expect("G11 全图幅 0 碍航物", case_zero_hazard(), "FAIL",
+                          ["0 处礁石/沉船", "四条获取通道"]))
+    results.append(expect("G11 缺六类碍航物", case_missing_hazard_type(), "FAIL",
+                          ["缺 6 类"]))
+    results.append(expect("G21 公开数据通道全失败", case_hazard_channel_down(),
+                          "WARN", ["通道失败", "位置示意"]))
 
     # 由 failure_snapshot --promote 写入的真实事故用例(自动发现)
     cases_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),

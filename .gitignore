@@ -37,3 +37,6 @@ output/_qa_*
 output/_*.png
 _pkgtest/
 data/cache/_probe_*.json
+
+# 历史产物备份(不入库)
+output/_prev/

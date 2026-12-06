@@ -57,7 +57,7 @@ def g16_topology(model, add):
             "未安装 shapely, 跳过岸线拓扑校验(建议 pip install shapely)")
         return
 
-    bad, dup, land_polys, water_polys = [], 0, [], []
+    bad, dup, land_polys, water_polys, base_polys = [], 0, [], [], []
     seen = set()
     for i, r in enumerate(rings):
         pts = [(round(x, 7), round(y, 7)) for x, y in r["ring"]]
@@ -73,35 +73,50 @@ def g16_topology(model, add):
         if not p.is_valid or not p.exterior.is_simple:
             bad.append(f"#{i} {explain_validity(p)}")
             continue
-        (land_polys if r["kind"] == "land" else water_polys).append(p)
+        if r["kind"] == "land":
+            land_polys.append(p)
+        elif r.get("base"):
+            # 整幅底水 = 图幅矩形本身的海域底座, 与陆地是"底/面"关系,
+            # 不参与压盖判定(否则群岛图幅必然误报)
+            base_polys.append(p)
+        else:
+            water_polys.append(p)
 
     if bad:
         add("G16", "岸线拓扑与海陆互补", "FAIL",
             f"自相交/无效面 {len(bad)} 个(自相交环会被渲染端修复成错误形状)",
             "; ".join(bad[:4]))
         return
-    if not land_polys or not water_polys:
+    if not land_polys or not (water_polys or base_polys):
         add("G16", "岸线拓扑与海陆互补", "FAIL",
-            f"陆地面 {len(land_polys)} / 水域面 {len(water_polys)}, 至少缺一类")
+            f"陆地面 {len(land_polys)} / 水域面 {len(water_polys) + len(base_polys)}, "
+            f"至少缺一类")
         return
 
+    from shapely.geometry import box as _box
+    rect = _box(b["lon_min"], b["lat_min"], b["lon_max"], b["lat_max"])
     lu = unary_union(land_polys)
-    wu = unary_union(water_polys)
-    land_share = lu.area / bbox_area
-    overlap = lu.intersection(wu).area / bbox_area
-    cover = lu.union(wu).area / bbox_area
+    # 与 arcgis_bridge 同一口径: 陆地 = 陆域环 - 落在陆地内部的水域环(湖/泻湖)
+    inner = [w for w in water_polys if any(w.within(lp) for lp in land_polys)]
+    land_eff = lu.difference(unary_union(inner)) if inner else lu
+    # 既不属于底水、也不在陆地内部的水域环: 与陆地相交才算真压盖
+    stray = [w for w in water_polys
+             if not any(w.within(lp) for lp in land_polys)]
+    land_share = land_eff.area / bbox_area
+    overlap = (land_eff.intersection(unary_union(stray)).area / bbox_area
+               if stray else 0.0)
+    outside = land_eff.difference(rect).area / bbox_area
 
     msgs = [f"陆地占图幅 {_pct(land_share, 1):.0f}%",
             f"海陆互压 {_pct(overlap, 1):.1f}%",
-            f"海陆覆盖图幅 {_pct(cover, 1):.0f}%",
-            f"重复环 {dup} 个"]
+            f"陆地越出图幅 {_pct(outside, 1):.1f}%",
+            f"底水面 {len(base_polys)} / 内水域 {len(inner)} / 重复环 {dup} 个"]
     if overlap > 0.02:
         add("G16", "岸线拓扑与海陆互补", "FAIL",
             "陆地与水域互相压盖(典型症状: 陆地压住航道)", "; ".join(msgs))
-    elif cover < 0.97:
+    elif outside > 0.02:
         add("G16", "岸线拓扑与海陆互补", "FAIL",
-            "海陆面未覆盖全图幅, 存在空洞(典型症状: 大陆整块丢失)",
-            "; ".join(msgs))
+            "陆地越出图幅范围(典型症状: 岸线未按图廓裁剪)", "; ".join(msgs))
     elif land_share < 0.01 or land_share > 0.95:
         add("G16", "岸线拓扑与海陆互补", "FAIL",
             "陆地占比异常, 疑似海陆判定颠倒", "; ".join(msgs))

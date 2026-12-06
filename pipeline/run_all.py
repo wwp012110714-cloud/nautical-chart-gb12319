@@ -6,7 +6,7 @@
   ① fetch_public_data  公开数据获取 (GEBCO/OSM/OpenSeaMap, 带缓存)
   ② build_features     要素构建 (岸线拓扑/水深/等深线/置信度/落盘前断言)
   ③ render_chart       GB 12319 图式渲染 (PNG/SVG/PDF)
-  ④ qa_check           质检 (20 项质量门, 含 5 项回归门)
+  ④ qa_check           质检 (21 项质量门, 含 5 项回归门)
   ⑤ export_geojson     数据导出 (GeoJSON)
   ⑥ arcgis_bridge      ArcGIS 数据包
   ⑦ arcgis_render      ArcMap 四阶段成图 (可选)
@@ -41,7 +41,7 @@ STAGES = [
     ("⑥ ArcGIS 数据包", "arcgis_bridge.py", [], "⑥ ArcGIS 数据包"),
     ("⑦ ArcGIS 智能制图", "arcgis_render.py", [], "⑦ ArcGIS 智能制图"),
     ("⑧ 动态海图", "make_webmap.py", [], "⑧ 动态海图"),
-    ("⑨ 终检(20 项质量门, 含回归门)", "qa_check.py", ["--strict"], "⑨ 终检"),
+    ("⑨ 终检(21 项质量门, 含回归门)", "qa_check.py", ["--strict"], "⑨ 终检"),
     ("⑩ 回归门自测(防漏报)", "selftest.py", [], "⑩ 回归门自测"),
 ]
 OPTIONAL = {"arcgis_render.py"}   # 环境缺失时跳过(exit 2), 失败仅告警

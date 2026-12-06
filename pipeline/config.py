@@ -38,6 +38,8 @@ BRIEF = _spec.load_brief()
 BBOX = SPEC["bbox"]
 CHART = SPEC["chart"]
 DEMO_FEATURES_ENABLED = SPEC["include_demo_features"]
+# 碍航物缺类时是否补"位置示意"(见 pipeline/hazards.py); 出版级可关, 关后缺类即 FAIL
+HAZARD_FILL_SCHEMATIC = SPEC.get("hazard_schematic_fill", True)
 
 # ---------- 磁要素 / 潮信表 (来自规格常量) ----------
 MAGNETIC = SPEC["magnetic"]

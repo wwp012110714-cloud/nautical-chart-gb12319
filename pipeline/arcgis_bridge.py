@@ -36,9 +36,27 @@ except Exception:  # pragma: no cover
 
 OUT_DIR = os.path.join(config.OUTPUT_DIR, "arcgis")
 SYM_DIR = os.path.join(OUT_DIR, "symbols")
+BMP_DIR = os.path.join(OUT_DIR, "symbols_bmp")
 SHP_DIR = os.path.join(OUT_DIR, "shp")
 
 CRS = "EPSG:4326"
+
+# 空图层占位用的几何类型(shapefile 必须声明, 否则 ArcMap 认不出)
+_GEOM_TYPE = {"hazards": "Point", "aids": "Point", "notes": "Point",
+              "lines": "LineString", "areas": "Polygon"}
+
+
+def _write_empty_shp(path, geom_type):
+    """写一个只有表结构、0 个要素的 shapefile, 供 mxd 断链兜底。"""
+    import fiona
+    if os.path.exists(path):
+        os.remove(path)
+    schema = {"geometry": geom_type,
+              "properties": {"gb_type": "str:40", "gb_class": "str:80",
+                             "layer": "str:20"}}
+    with fiona.open(path, "w", driver="ESRI Shapefile",
+                    schema=schema, crs=CRS) as dst:
+        pass
 
 # 要素属性扁平化字段(<=10 字符, shapefile 兼容)
 FLAT_KEYS = [("name", "name"), ("light_character", "light_char"),
@@ -103,6 +121,16 @@ def collect_layers(model):
         if rows[key]:
             out[key] = gpd.GeoDataFrame(rows[key], geometry=geoms[key],
                                         crs=CRS)
+    # 制图建议.json 与 mxd 的图层清单是固定的 5 个基础图层。某类要素本图为空
+    # (如群岛图幅里没有碍航物/锚地/底质注记)时也要落一个空 shp 占位, 否则
+    # ArcMap 打开就是断链图层(整层空白), G20 也会判交付包不连通。
+    for key in keys:
+        if key not in out:
+            out[key] = gpd.GeoDataFrame(
+                {"gb_type": pd.Series(dtype="object"),
+                 "gb_class": pd.Series(dtype="object"),
+                 "layer": pd.Series(dtype="object")},
+                geometry=gpd.GeoSeries([], crs=CRS), crs=CRS)
 
     # 水深点
     snd = model["soundings"]
@@ -154,9 +182,13 @@ def collect_layers(model):
     hole_polys = [_poly(r["ring"]) for r in model["rings"]
                   if r["kind"] == "water" and len(r["ring"]) >= 4]
     land = unary_union([p for p in land_polys if not p.is_empty])
-    if hole_polys:
-        land = land.difference(unary_union([p for p in hole_polys
-                                            if not p.is_empty]))
+    # 只减"落在陆地内部"的水域环(湖/泻湖)。整幅底水面(群岛图幅的海域底座,
+    # 其外环就是图幅矩形)不是孔洞 —— 一并减掉会把陆地减成空, mxd 里一片空白。
+    inner = [p for p in hole_polys
+             if not p.is_empty and any(p.within(lp) for lp in land_polys
+                                       if not lp.is_empty)]
+    if inner:
+        land = land.difference(unary_union(inner))
     out["water"] = gpd.GeoDataFrame(
         [{"gb_type": "water", "name": u"海域"}],
         geometry=[rect.difference(land)], crs=CRS)
@@ -203,6 +235,37 @@ def write_symbols():
                 bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
     return sorted(os.listdir(SYM_DIR))
+
+
+def write_symbols_bmp(px=160):
+    """ArcMap 10.x 图片标记符号 -> symbols_bmp/*.bmp。
+
+    10.x 对带 alpha 的 PNG 支持差(符号渲染不出来), 所以用白底 BMP + 白色
+    设为透明色(见 arcgis/apply_symbols_ao.py:picture)。按 alpha bbox 裁剪
+    方形化, 避免图标只占画布一角。ArcMap 用相对路径 symbols_bmp\\ 引用,
+    故必须与 mxd 同级(G20 校验)。
+    """
+    from io import BytesIO
+    import base64
+    from PIL import Image
+    os.makedirs(BMP_DIR, exist_ok=True)
+    if render_icons is None:
+        raise RuntimeError("无法加载符号渲染模块")
+    n = 0
+    for name, (_px, b64) in render_icons(px=px).items():
+        im = Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA")
+        box = im.split()[-1].getbbox()
+        if box:
+            im = im.crop(box)
+        w, h = im.size
+        side = max(w, h)
+        canvas = Image.new("RGBA", (side, side), (255, 255, 255, 0))
+        canvas.paste(im, ((side - w) // 2, (side - h) // 2), im)
+        flat = Image.new("RGB", (side, side), (255, 255, 255))
+        flat.paste(canvas, (0, 0), canvas)
+        flat.save(os.path.join(BMP_DIR, name + ".bmp"), format="BMP")
+        n += 1
+    return n
 
 
 def _page_size_hint():
@@ -347,7 +410,13 @@ def main():
     if os.path.exists(gpkg):
         os.remove(gpkg)
     for name, gdf in layers.items():
-        gdf.to_file(os.path.join(SHP_DIR, f"{name}.shp"), encoding="utf-8")
+        shp = os.path.join(SHP_DIR, f"{name}.shp")
+        if len(gdf) == 0:
+            # 空图层: 只写 shp 占位(保证 mxd 数据源可解析), gpkg 空层写盘易失败, 跳过
+            _write_empty_shp(shp, _GEOM_TYPE.get(name, "Point"))
+            print(f"  {name:<12} 0 要素 (空图层占位)")
+            continue
+        gdf.to_file(shp, encoding="utf-8")
         gdf.to_file(gpkg, layer=name, driver="GPKG")
         print(f"  {name:<12} {len(gdf)} 要素")
     # File Geodatabase(ArcMap 也认; 依赖 GDAL OpenFileGDB 写支持, 失败可忽略)
@@ -362,6 +431,8 @@ def main():
             os.rename(gdb, bak)
             print(f"  FileGDB 旧版已备份: {os.path.basename(bak)}")
         for name, gdf in layers.items():
+            if not len(gdf):
+                continue                      # 空图层不进 FileGDB(会中断整块写入)
             gdf.to_file(gdb, layer=name, driver="OpenFileGDB")
         print("  FileGDB: 海图数据.gdb (ArcMap 可直接添加)")
     except Exception as e:  # noqa: BLE001
@@ -370,6 +441,8 @@ def main():
     print("[arcgis] 导出符号图元 ...")
     sym_files = write_symbols()
     print(f"  {len(sym_files)} 个 PNG")
+    n_bmp = write_symbols_bmp()
+    print(f"  {n_bmp} 个 BMP (ArcMap 图片标记符号)"[:200])
 
     lyr_dir = os.path.join(OUT_DIR, "lyr")
     os.makedirs(lyr_dir, exist_ok=True)

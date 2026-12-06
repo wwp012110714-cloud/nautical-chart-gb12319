@@ -39,6 +39,10 @@ DEFAULTS = {
              "lon_min": 122.060, "lon_max": 122.240},
     "outputs": ["static", "web", "geojson", "arcgis"],
     "include_demo_features": True,
+    # 碍航物(明礁/暗礁/沉船)某类完全无数据时, 是否补"位置示意"占位。
+    # 默认补: 图面不留空白类别, 但必须在图廓与质检报告里披露(GB 12319 图式作业)。
+    # 出版级成品可置 false —— 此时缺类由 G11 判 FAIL, 强制先补实测数据。
+    "hazard_schematic_fill": True,
     "requirements": "",
 }
 
@@ -102,6 +106,9 @@ def compile_spec(brief=None):
                         "height_datum", "unit", "grid_interval_min")})
     s["include_demo_features"] = bool(brief.get(
         "include_demo_features", DEFAULTS["include_demo_features"]))
+    s["hazard_schematic_fill"] = bool(brief.get(
+        "hazard_schematic_fill", DEFAULTS["hazard_schematic_fill"]))
+    s["chart"]["hazard_schematic_fill"] = s["hazard_schematic_fill"]
     s["compiled_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw = json.dumps(s, ensure_ascii=False, sort_keys=True).encode("utf-8")
     s["spec_hash"] = hashlib.sha256(raw).hexdigest()[:16]

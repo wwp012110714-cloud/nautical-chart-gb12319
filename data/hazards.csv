@@ -1,0 +1,33 @@
+﻿# GB 12319 碍航物要素表（明礁 / 干出礁 / 适淹礁 / 暗礁 / 沉船）
+#
+# 用途：公开数据（OSM/OpenSeaMap）在中国沿海覆盖极稀疏，礁石与沉船常为 0。
+#       本表是人工/外部数据（实测成果、《改正通告》、ENC 摘录）的录入入口，
+#       优先级高于公开数据、岸线礁屿与位置示意。
+#
+# 用法：
+#   1. 按下面表头填行，一行一个要素；以 # 开头的行是注释，会被忽略。
+#   2. 运行 python pipeline/import_hazards.py
+#      -> 生成 data/hazards_import.json，再跑 run_all 即出图
+#         （符号、危险线、干出高度注记自动配齐）。
+#   也可以直接导入别的格式（自动识别扩展名）：
+#      python pipeline/import_hazards.py --src 礁石.geojson
+#      python pipeline/import_hazards.py --src 图幅.000        # S-57 ENC
+#      python pipeline/import_hazards.py --src 礁石.shp        # 需 fiona/GDAL
+#      python pipeline/import_hazards.py --list-types          # 看可用类型写法
+#
+# 表头：名称,类型,经度,纬度,干出高度/深度,备注
+#   类型可写中文或英文：
+#     明礁   = rock_exposed        （深度基准面以上，露出水面）
+#     干出礁 = rock_drying         （低潮露出，必须填干出高度）
+#     适淹礁 = rock_awash          （适淹，波峰时淹没）
+#     暗礁   = rock_covered        （常淹水下，自动加危险线）
+#     危险沉船     = wreck_dangerous      （深度不明，自动加危险线）
+#     已知深度沉船 = wreck_known_depth    （第 5 列填沉船深度，如 12.5）
+#     桅杆露出沉船 = wreck_superstructure （船体或上层建筑露出水面，第 5 列填干出高度）
+#   经度、纬度：十进制度，WGS-84/CGCS2000，经度在前（如 122.8130,30.7250）
+#   干出高度/深度：米，正值。干出礁、已知深度沉船、桅杆露出沉船必填，其余可留空。
+#
+# 示例（把下面两行的 # 去掉并改成你的真实数据即可）：
+# 三礁礁石,暗礁,122.7960,30.7180,,示例：需实测核实
+# 无名沉船,危险沉船,122.8050,30.7220,,示例：需实测核实
+名称,类型,经度,纬度,干出高度/深度,备注

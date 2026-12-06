@@ -51,9 +51,11 @@ def annotate(model):
     for r in model.get("rings", []):
         r["confidence"] = "medium"       # OSM 岸线; 海域面为图幅裁切结果
 
+    import config
     note = ("资料精度声明: 岸线/航标来自 OSM/OpenSeaMap(公开矢量, 非官方测绘); "
-            "水深与等深线来自 GEBCO 网格(约 450 m), 在 1:50 000 图上仅作示意; "
-            "图中派生要素为推断结果。本图为作业演示, 不得用于航海。")
+            "水深与等深线来自 GEBCO 网格(约 450 m), 在 1:%s 图上仅作示意; "
+            "图中派生要素为推断结果。本图为作业演示, 不得用于航海。"
+            % format(config.CHART.get("scale_denom", 50000), ","))
     dq = {"levels": counts, "note": note,
           "bathymetry": {"source": "GEBCO 2020", "resolution_m": 450,
                          "confidence": "low"},

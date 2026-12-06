@@ -33,9 +33,36 @@ python3 -m venv .venv
 | 文件 | 说明 |
 |---|---|
 | `海图_GB12319_演示图.png / .svg / .pdf` | GB 12319 图式海图（岱山长涂港及附近水域 1:50 000） |
-| `质检报告.html` / `qa_report.json` | 20 项质量门结果（当前 19 PASS / 1 WARN / 0 FAIL） |
+| `质检报告.html` / `qa_report.json` | 21 项质量门结果（当前 20 PASS / 1 WARN / 0 FAIL） |
 | `chart_features.geojson` / `chart_soundings.geojson` | 结构化要素数据（GB 分类编码） |
 | `webmap.html` | 动态海图（灯质闪烁模拟/潮汐安全水深分析/图层开关，单文件双击即开） |
+
+## 碍航物（明礁/暗礁/沉船）怎么进图
+
+这块最容易"流程跑通了、图上却一个礁都没有"。工作流按可靠性排序走四条通道，
+高者覆盖低者，并强制披露：
+
+```
+import(实测/《改正通告》/ENC)  >  public(OSM 多路查询+名称线索)  >  coastline(岸线小礁屿)  >  schematic(位置示意)
+```
+
+```bash
+# 1) 有真数据：填 data/hazards.csv，或直接导入其它格式
+python pipeline/import_hazards.py                     # 默认 CSV
+python pipeline/import_hazards.py --src 礁石.geojson   # GeoJSON
+python pipeline/import_hazards.py --src 图幅.000       # S-57 ENC(UWTROC/WRECKS)
+python pipeline/import_hazards.py --list-types        # 看可用类型写法
+
+# 2) 公开数据多路查询（4 条独立查询，各自成败，台账落盘）
+python -c "import sys;sys.path.insert(0,'pipeline');import fetch_public_data as f;f.fetch_hazards(True)"
+
+# 3) 出图 + 看覆盖台账（哪类真、哪类示意、哪条通道失败）
+python pipeline/run_all.py && cat data/hazard_coverage.json
+```
+
+七类缺一不可（G11 缺类直接 FAIL）。某类实在没有实测数据时，按本图幅**真实岸线几何**
+补一个"位置示意"点并强制披露；出版级可设 `hazard_schematic_fill: false` 关掉，
+此时缺类即 FAIL，倒逼补实测。
 
 ## 回归防护（防的不是新 bug，是旧 bug 复发）
 
@@ -45,10 +72,10 @@ python3 -m venv .venv
 [`docs/07-回归防护清单.md`](docs/07-回归防护清单.md)。
 
 ```bash
-# 质检 20 项（含 G16~G20 回归门），有 FAIL 以退出码 2 结束
+# 质检 21 项（含 G16~G20 回归门 + G11/G21 碍航物门），有 FAIL 以退出码 2 结束
 .venv/bin/python pipeline/qa_check.py --strict
 
-# 回归门自己是否还有效：用历史事故当输入，6 个场景必须全部报警
+# 回归门自己是否还有效：用历史事故当输入，9 个场景必须全部报警
 .venv/bin/python pipeline/selftest.py
 
 # 打包交付：目录结构写死在代码里（mxd 与 shp 同级），自动 MD5 + G20 自检
@@ -85,7 +112,7 @@ pipeline/            任务书+八阶段流水线
   build_features.py  ② 统一要素模型(岸线拓扑/水深/等深线/航标映射)
   gb12319.py         GB 12319 图式引擎(符号库+注记规则)
   render_chart.py    ③ 渲染(分层设色+图廓整饰)
-  qa_check.py        ④ 20 项质量门(含 5 项回归门)
+  qa_check.py        ④ 21 项质量门(含 5 项回归门 + 碍航物门)
   gates_regression.py  回归门 G16~G20(岸线/图例/图名/成图配色/交付包)
   legend.py          图例唯一清单(只列本图实际出现的符号)
   selftest.py        回归门自测(用历史事故当输入, 门必须报警)
@@ -121,7 +148,8 @@ skills/              自研技能 nautical-chart-gb12319（Agent 工作流载体
 - 水深：GEBCO 2020（15″ 网格，经 OpenTopoData）
 - 岸线：© OpenStreetMap contributors (ODbL)，经 Overpass API
 - 航标：OpenSeaMap（ODbL）/ 中国海事局通告示例
-- 碍航物与部分航标为**演示要素**（模拟航保通告解析结果，已在图面红字披露）
+- 碍航物（明礁/干出礁/适淹礁/暗礁/沉船）按四通道阶梯取得：人工/ENC 导入 > 公开矢量数据 > 岸线小礁屿 > 位置示意；**其中有位置依据的会指名来源，示意部分在图面与质检报告强制披露**
+- 航标：OpenSeaMap（公开）为主，缺失时由演示要素补足（已披露）
 
 ## 文档导航
 
