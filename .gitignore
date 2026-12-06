@@ -24,3 +24,10 @@ output/qa_report.json
 output/质检报告.html
 output/海图_GBW-*
 output/arcgis/
+
+# 本地归档 / 临时诊断 / 打包测试(不入库)
+output/_archive*/
+output/_qa_*
+output/_*.png
+_pkgtest/
+data/cache/_probe_*.json

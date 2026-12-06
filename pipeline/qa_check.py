@@ -3,13 +3,22 @@
 工作流阶段④: 质检 (Quality Gates)
 =================================
 参考 quality-gates 技能的"分阶段质量门"思想 + GB 12319 规范要求,
-对要素模型与图面配置做 15 项自动检查, 输出 qa_report.json 与质检报告.html。
+对要素模型、图面配置与已生成产物做 20 项自动检查,
+输出 qa_report.json 与质检报告.html。
 
 检查结果分级: PASS / WARN / FAIL
-  - FAIL: 违反强制性规范(基准面缺失、要素越界等), 必须修正后才能出版
+  - FAIL: 违反强制性规范(基准面缺失、要素越界、海陆面互压等), 必须修正后才能出版
   - WARN: 需人工复核(精度存疑、注记可能压盖等)
   - PASS: 自动检查通过
+
+G16~G20 是"回归门", 专门拦已经踩过的坑(详见 docs/07-回归防护清单.md):
+  G16 岸线自相交 / 海陆面互相压盖  -> 曾导致陆地压住航道、左下大陆丢失
+  G17 图例出现本图没有的符号      -> 曾经整本符号库照抄进图例
+  G18 图名图号写死 / DEMO 占位    -> 曾经图名固定"航道图"、网页图号 GBW-DEMO-001
+  G19 成图整幅单一色              -> 曾经所有环都按陆地填色, 整幅变米黄
+  G20 交付包 mxd 数据源断链        -> 曾经 shp 多套一层目录, mxd 打开全空白
 """
+import argparse
 import json
 import math
 import os
@@ -19,6 +28,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
+import gates_regression
 
 M_PER_DEG = 111319.49 * math.cos(math.radians(
     (config.BBOX["lat_min"] + config.BBOX["lat_max"]) / 2))
@@ -54,7 +64,7 @@ BOTTOM_RE = re.compile(rf"^{_ADJ}{_TYPE}(?:/{_ADJ}{_TYPE})?$")
 
 
 # --------------------------------------------------------------- 主检查
-def run_checks(model):
+def run_checks(model, delivery_dir=None):
     checks = []
 
     def add(cid, name, level, msg, detail=None):
@@ -184,6 +194,9 @@ def run_checks(model):
         "GEBCO 分辨率约 450m, 用于 1:50,000 港湾图仅供作业演示; "
         "正式出版须使用海道测量实测数据(GB 12327《海道测量规范》)")
 
+    # G16~G20 回归门: 拦已踩过的坑(岸线/图例/图名/成图配色/交付包)
+    gates_regression.run(model, add, delivery_dir)
+
     # 汇总
     summary = {"PASS": 0, "WARN": 0, "FAIL": 0}
     for c in checks:
@@ -246,8 +259,16 @@ WARN 项须由制图人员人工复核后方可出版。</p>
 
 
 def main():
+    ap = argparse.ArgumentParser(
+        description="工作流阶段④ 质检: 20 项质量门(含 5 项回归门)")
+    ap.add_argument("--delivery", default=None,
+                    help="交付包目录(内含 海图工程.mxd); 传入则校验 mxd 数据源连通性")
+    ap.add_argument("--strict", action="store_true",
+                    help="有 FAIL 时以退出码 2 结束(供 CI / 批处理使用)")
+    args = ap.parse_args()
+
     model = load_model()
-    checks, summary = run_checks(model)
+    checks, summary = run_checks(model, args.delivery)
     jpath = os.path.join(config.OUTPUT_DIR, "qa_report.json")
     hpath = os.path.join(config.OUTPUT_DIR, "质检报告.html")
     with open(jpath, "w", encoding="utf-8") as f:
@@ -260,6 +281,10 @@ def main():
         mark = {"PASS": "✓", "WARN": "△", "FAIL": "✗"}[c["level"]]
         print(f"  {mark} {c['id']} {c['name']}: {c['message']}")
     print(f"[QA] 报告 -> {jpath}\n[QA] 报告 -> {hpath}")
+    if summary["FAIL"]:
+        print(f"[QA] ✗ 有 {summary['FAIL']} 项 FAIL, 必须先修正再交付")
+    if args.strict and summary["FAIL"]:
+        sys.exit(2)
     return summary
 
 

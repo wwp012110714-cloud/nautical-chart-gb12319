@@ -55,6 +55,8 @@ CHART = {
     "unit": "米",
     "grid_interval_min": 2,                   # 经纬网间隔(分)
     "safety_depth_m": 5.0,                    # 安全等深线深度(依船吃水定)
+    "chart_type": "港湾图",                    # 图种(任务书 chart_type, 用于图名一致性校验)
+    "draft_m": None,                          # 设计船吃水(任务书给出时用于核安全水深)
 }
 
 # ---------- 磁要素 (演示值) ----------
@@ -76,7 +78,8 @@ TIDES = [
 DEMO_FEATURES_ENABLED = True
 if BRIEF:
     BBOX.update(BRIEF.get("bbox", {}))
-    for _k in ("title", "chart_no", "scale_denom", "safety_depth_m", "edition"):
+    for _k in ("title", "chart_no", "scale_denom", "safety_depth_m", "edition",
+               "chart_type", "draft_m"):
         if BRIEF.get(_k) is not None:
             CHART[_k] = BRIEF[_k]
     DEMO_FEATURES_ENABLED = bool(BRIEF.get("include_demo_features", False))

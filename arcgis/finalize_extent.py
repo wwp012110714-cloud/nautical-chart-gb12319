@@ -47,6 +47,11 @@ def main():
     log(u"位移修正 X %.0f m Y %.0f m"
         % ((b.XMin + b.XMax) / 2.0 - (env.XMin + env.XMax) / 2.0,
            (b.YMin + b.YMax) / 2.0 - (env.YMin + env.YMax) / 2.0))
+    # 交付要求: mxd 必须存相对路径, 否则换台机器/换个文件夹就整片空白
+    try:
+        mxd.relativePaths = True
+    except Exception:
+        log(u"警告: 无法设置相对路径存储, 交付时须保持目录结构一致")
     mxd.save()
     del mxd
 

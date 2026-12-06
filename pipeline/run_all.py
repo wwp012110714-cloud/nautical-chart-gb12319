@@ -1,17 +1,24 @@
 # -*- coding: utf-8 -*-
 """
-工作流一键运行: 阶段①→⑥ 全流程编排
+工作流一键运行: 阶段⓪→⑨ 全流程编排
 ====================================
+  ⓪ new_chart          制图任务书(先问清楚, 再动手画; 单独执行)
   ① fetch_public_data  公开数据获取 (GEBCO/OSM/OpenSeaMap, 带缓存)
   ② build_features     要素构建 (岸线拓扑/水深/等深线/航标映射/演示要素)
   ③ render_chart       GB 12319 图式渲染 (PNG/SVG/PDF)
-  ④ qa_check           质检 (15 项质量门)
+  ④ qa_check           质检 (20 项质量门, 含 5 项回归门)
   ⑤ export_geojson     数据导出 (GeoJSON)
-  ⑥ make_webmap        交互式网页海图
+  ⑥ arcgis_bridge      ArcGIS 数据包
+  ⑦ arcgis_render      ArcMap 四阶段成图 (可选)
+  ⑧ make_webmap        交互式网页海图
+  ⑨ 终检            全产物重跑质检(--strict, 有 FAIL 直接中止) + 回归门自测
 
 用法:
   python run_all.py            # 使用缓存数据(若存在)
   python run_all.py --fetch    # 强制重新抓取公开数据
+
+出完图后打包交付:
+  python pipeline/package_delivery.py --dest "D:/交付/某港湾图"
 """
 import os
 import subprocess
@@ -29,6 +36,9 @@ STAGES = [
     ("⑥ ArcGIS 数据包", "arcgis_bridge.py", []),
     ("⑦ ArcGIS 智能制图", "arcgis_render.py", []),   # 可选阶段
     ("⑧ 动态海图(基于ArcMap成图)", "make_webmap.py", []),
+    # ⑨ 必须在所有产物生成之后再检一遍: 回归门要看 png/webmap.html/制图建议.json
+    ("⑨ 终检(20 项质量门, 含回归门)", "qa_check.py", ["--strict"]),
+    ("⑩ 回归门自测(防漏报)", "selftest.py", []),
 ]
 OPTIONAL = {"arcgis_render.py"}   # 环境缺失时跳过(exit 2), 失败仅告警
 

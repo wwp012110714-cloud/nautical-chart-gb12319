@@ -49,11 +49,13 @@ python pipeline/run_all.py                       # 按现有任务书出图
 | ① 公开数据获取 | `fetch_public_data.py` | bbox(config.py) | GEBCO 水深网格 / OSM 岸线 / OpenSeaMap 航标 | 源可用性+缓存 |
 | ② 要素构建 | `build_features.py` | 阶段①缓存 + 演示要素 | `data/features.json` 统一要素模型 | 岸线拓扑/落陆吸附 |
 | ③ 图式渲染 | `render_chart.py` | features.json | PNG / SVG / PDF 海图 | 图廓整饰齐全 |
-| ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 15 项检查, FAIL 清零 |
+| ④ 质检 | `qa_check.py` | features.json + config | `qa_report.json` + 质检报告.html | 20 项检查(G1~G20), FAIL 清零 |
 | ⑤ 数据导出 | `export_geojson.py` | features.json | chart_features/soundings.geojson | 坐标/属性完整性 |
 | ⑥ ArcGIS 数据包 | `arcgis_bridge.py` | features.json + qa_report | shp/gpkg/符号PNG + 制图建议.json(智能制图决策书) | 几何类型分层校验 |
 | ⑦ ArcGIS 智能制图 | `arcgis_render.py` | 数据包+决策书 | PDF/TIFF/PNG + `海图工程.mxd`(自动调本地 ArcMap 跑四阶段; 无环境跳过) | `arcgis/check_mxd.py`: 比例尺 1:50 000 / 图框 589×312 mm |
 | ⑧ 动态海图 | `make_webmap.py` | features.json + ArcMap底图.png | webmap.html(基于 ArcMap 成图的动态海图; 无底图回退矢量模式) | 无头浏览器截图验证 |
+| ⑨ 终检 | `qa_check.py --strict` | 全部产物 | 质检报告(覆盖 png/webmap/mxd) | 有 FAIL 直接中止流程 |
+| ⑩ 交付打包 | `package_delivery.py --dest` | output/ | 交付文件夹 + 交付说明.txt | MD5 比对 + G20 数据源自检 |
 
 ## ⑦ ArcMap 本地出图(四阶段, 顺序不能换)
 
@@ -81,15 +83,24 @@ python pipeline/run_all.py                       # 按现有任务书出图
 - 版面单位是**毫米**: 10.8 的 `PageSize` 没有 `pageUnits` 属性, 单位靠 A1 尺寸反推,
   别按英寸赋值
 
-### 五条实测教训(踩过就别再踩)
+### 实测教训(踩过就别再踩)
 
 | 症状 | 根因 | 处理 |
 |---|---|---|
 | 图面全空白, 比例尺 1:1 682 580 | A1 版面单位是毫米, 代码按英寸赋值 → 数据框压成 23 mm | 版面一律毫米, 尺寸取自 `chart_frame` |
+| **陆地压住航道 / 左下大陆整块丢失** | 海岸线按端点硬拼成**自相交大环**, 整环判为陆地; 渲染端 `buffer(0)` 修复后只剩一条斜带 | `build_coast_rings()`: 裁剪→去重→加图廓边→polygonize→逐面按 GEBCO 高程判陆/水; 由 **G16** 硬拦 |
+| **网页整幅变米黄, 海岸线横穿水道** | `build_layers()` 把 `kind=water` 的海域环也塞进 land 数据源统一填色 | 陆/水分源: 只有 `kind=land` 填陆地色; 由 **G19** 像素统计兜底 |
+| **图例出现图上没有的明礁/暗礁/危险沉船** | 图例从符号库目录整本照抄, 不是"本图符号的说明" | `pipeline/legend.py` 唯一清单, 三端按实际要素过滤; 由 **G17** 硬拦 |
+| **图名固定"航道图"、网页图号 GBW-DEMO-001** | 版面脚本与 HTML 模板写死演示值 | 一律取 `config.CHART`(源自 data/brief.json); 由 **G18** 硬拦 |
+| **交付包 mxd 打开一片空白(整饰都在)** | mxd 用相对路径 `shp\*.shp`, 手工打包把 shp 放进 `海图数据包\shp` 多一层 | `package_delivery.py` 固定目录结构 + **G20** 校验; 断链用 `arcgis/repair_mxd.py` 重连 |
 | 陆地被水蓝盖住, 陆地色 0 像素 | `water.shp` / `land.shp` 是两个各自独立的全幅面, 互相重叠 | 改互补面: 陆地 = 陆域环 − 内部水域环; 海域 = 图幅矩形 − 陆地(在 `arcgis_bridge.py` 生成) |
 | 出图变 1:70 129 | ArcObjects 打开再保存, 数据框被重置成"所有图层外包络" | 阶段 4 重钉图框后再导出 |
 | 水深注记印两遍、满图 `sounding`/`contour` | arcpy `labelClasses` 与 ArcObjects `AnnotationProperties` 各一套; 默认标注类把 `gb_type` 当表达式 | 只留 AO 一套; `set_label()` 先 `coll.Clear()` |
 | 航标只剩小圆点 | ① PNG 带 alpha 不被 10.x 支持 ② 图标只占画布一角 ③ `ScaleSymbols` 缩图 | 白底 BMP + 白色设透明色; 按 alpha bbox 裁剪方形化; `ScaleSymbols=False`, 尺寸 10–13 pt |
+
+**改完必跑回归自测**: `python pipeline/selftest.py` —— 它把上面这些事故重演一遍,
+6 个场景必须全部报警; 有门没报警说明防护失效, 先修门再出图。
+
 
 ### 符号/图例必须与网页同源
 
@@ -141,8 +152,16 @@ C:\Python27\ArcGIS10.8\python.exe arcgis\check_mxd.py
 ## 质量门(quality gates)
 
 - FAIL 清零才可出版; WARN 须人工复核(报告: `output/质检报告.html`)
-- 固定检查: 基准面声明、图廓完整性、水深落陆、注记重叠、灯质语法、底质词表、
+- 规范类 G1~G15: 基准面声明、图廓完整性、水深落陆、注记重叠、灯质语法、底质词表、
   干出高度、危险线配置、安全等深线、版权标注、演示要素披露、精度 vs 比例尺
+- 回归类 G16~G20(`pipeline/gates_regression.py`, 拦已踩过的坑):
+  G16 岸线拓扑与海陆互补 / G17 图例与要素一致性 / G18 图名图号一致性 /
+  G19 成图海陆配色分布 / G20 交付包数据源连通
+- `qa_check.py --strict` 有 FAIL 时退出码 2, `run_all.py` 会据此中止;
+  `--delivery <目录>` 可对打包后的交付文件夹单独复检
+- **交付不要手工复制**: `package_delivery.py --dest` 固定"mxd 与 shp 同级"的目录结构,
+  打完包自动 MD5 + G20 自检; 旧包断链用 `arcgis/repair_mxd.py` 重连
+
 
 ## 合规红线
 
